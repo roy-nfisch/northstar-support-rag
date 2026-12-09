@@ -1,153 +1,59 @@
-# RAG Pipeline Project
+# Northstar Support RAG
 
-Use this repository as a **template** for your RAG pipeline project. You will build an assistant for the fictional Northstar learning platform support team: search the supplied operational knowledge base, produce cited answers only when evidence supports them, and document where retrieval or generation still fails. Create pull requests in your own copy even if you are working alone, and use them to track your progress.
+A local-first support assistant built as part of the neuefische AI bootcamp.
+It will answer from the supplied knowledge base, cite its evidence, and decline
+to answer when the evidence is missing or does not apply.
 
-This assignment follows the earlier lessons on retrieval-augmented generation (RAG), vector similarity search, and retrieval evaluation. Unlike the lesson repository, this project asks you to make and justify system decisions in a complete application.
+**Status: planning.** No application, API, UI or evaluation results have been
+implemented yet. The supplied reference solution has been removed so we can
+build our own implementation.
 
-## Learning Objectives
+## The plan
 
-By the end of this repository, you should be able to:
+Start with a deterministic, no-key baseline. Build an API and a small web UI
+around the same pipeline, then compare the baseline with one OpenAI model.
+Use OpenShell as the default development environment.
 
-- Build an end-to-end RAG system that retrieves relevant context and generates accurate, cited answers.
-- Evaluate retrieval with `recall@k` and generation quality with answer relevance and faithfulness checks.
-- Produce an evaluation report documenting retrieval failures, threshold decisions, and evidence-based improvement recommendations.
+The UI will show answers, citations, retrieved evidence and response times.
+It will also expose the index summary, evaluation cases and saved results so
+reviewers can inspect the decisions, not just read an aggregate score.
 
-## Learning Path
+- [Plan, tasks and PR boundaries in Jira](https://testbrew.atlassian.net/browse/NFISCH-37)
+- [Proposed architecture and decisions](docs/adr/001-rag-pipeline.md)
+- [Assignment requirements](project-description.md)
 
-```mermaid
-flowchart TD
-    A["Knowledge<br>base"] --> B["Chunk and<br>preserve metadata"]
-    B --> C["Embed and<br>index"]
-    D["Support question"] --> E["Retrieve<br>evidence"]
-    C --> E
-    E --> F{"Accepted safe<br>evidence?"}
-    F -->|Yes| G["Generate<br>cited answer"]
-    F -->|No| J["Abstain"]
-    G --> H["Validate citations<br>and safety"]
-    H --> I["Evaluation<br>report"]
-    J --> I
+## Repository map
+
+```text
+.
+├── data/
+│   ├── knowledge_base/        # 10 supplied Markdown sources
+│   └── evaluation/            # 6 calibration and 16 final cases, unchanged
+├── docs/adr/                 # Proposed architecture before implementation
+├── project-description.md    # Course brief and submission checklist
+├── .env.example              # OpenAI placeholders only; never real secrets
+└── pyproject.toml, uv.lock    # Supplied environment; simplify in the setup task
 ```
 
-| File / Folder | Description |
-|---|---|
-| [**Project Description**](project-description.md) | The assignment tasks, suggested workflow, repository layout, and acceptance checklist. |
+The proposed source, test, configuration and report layout is in the ADR.
+There are no runnable project commands yet. The checked-in dependencies still
+come from the course template; dependency cleanup and lockfile verification
+belong to the first implementation PR.
 
-### Additional Folders and Files
+## Evaluation approach
 
-| File / Folder | Description |
-|---|---|
-| [**data/knowledge_base/**](data/knowledge_base/) | Source documents that your pipeline must index. |
-| [**data/evaluation/**](data/evaluation/) | Separate calibration and final evaluation questions. |
-| [**solution/**](solution/README.md) | A separate, runnable reference implementation. |
-| [**.env.example**](.env.example) | Default configuration and optional provider API key placeholders. |
-| [**pyproject.toml**](pyproject.toml) | Project configuration and dependencies. |
-| [**uv.lock**](uv.lock) | Dependency lock file. |
+Keep expected answers and source IDs outside application code in the supplied
+JSON fixtures. Calibrate retrieval and abstention on `calibration.json`, freeze
+the configuration, then evaluate every case in `questions.json`.
 
-## Setup
+The final reviewed report will be committed at `reports/evaluation_report.md`
+and linked here. Live-model results will be reported separately. Valid citations
+alone do not prove an answer is faithful, and these small teaching sets do not
+establish production reliability.
 
-Use [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.5 or newer
-and Python 3.13.17 or a newer 3.13 patch release, as defined in
-[`.python-version`](.python-version).
+## Credentials
 
-> [!NOTE]
-> Throughout these steps, text in angle brackets like `<repo-name>` is a **placeholder**. Replace it, including the `< >` brackets, with your own value. For example, `cd <repo-name>` becomes `cd mle-rag-pipeline-project`.
-
-### 1. Create the Repository from the Template
-
-Click **Use this template** on GitHub.
-
-When creating the repository:
-
-- Set yourself as the **Owner**
-- Choose a repository name
-- Disable **Include all branches**
-- Click **Create repository**
-
-> [!IMPORTANT]
-> If you are working in pairs or groups, only **one person** should complete this step.
-
----
-
-### 2. Add Collaborators (Pairs/Groups Only)
-
-If working with teammates:
-
-1. Open the repository on GitHub
-2. Go to **Settings → Collaborators**
-3. Add your teammates as collaborators
-4. Share the repository link with your team
-
-Teammates should accept the invitation before continuing.
-
----
-
-### 3. Clone the Repository
-
-Copy the SSH URL from the **Code** button on GitHub, then run:
-
-```bash
-git clone <copied-ssh-url>
-```
-
-The copied SSH URL will look like `git@github.com:<your-username>/<repo-name>.git`.
-
----
-
-### 4. Move into the Project Folder and Install Dependencies
-
-The command below installs all dependencies and creates a virtual environment in `.venv/`.
-
-```bash
-cd <repo-name>
-uv sync
-```
-
-The project and `solution/` share this environment. Do not create another environment inside `solution/`.
-
----
-
-### 5. Create the Environment File
-
-Copy the template once:
-
-```bash
-cp .env.example .env
-```
-
-Leave provider API keys empty to use the deterministic extractive baseline. For live generation, Groq is primary and Mistral is the alternative; select `LLM_PROVIDER` and set its matching key in `.env`. The optional OpenRouter adapter defaults to `google/gemma-4-26b-a4b-it:free`, with `openrouter/free` as a server-side backup configured by `OPENROUTER_FALLBACK_MODEL`. The backup may use different compatible models. Free accounts currently share [50 requests/day across free models](https://openrouter.ai/pricing). For optional direct [Gemma access](https://ai.google.dev/gemma/docs/core/gemma_on_gemini_api) through Google AI Studio, independent of OpenRouter, set `LLM_PROVIDER=google`, `GOOGLE_API_KEY` and `GOOGLE_MODEL=gemma-4-26b-a4b-it`. Google free [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) vary by project and model; use only non-sensitive exercise data on the free tier. Other models may incur usage costs. Set `LLM_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL=gpt-6-luna` for direct [OpenAI access](https://developers.openai.com/api/docs/models/gpt-6-luna). API usage is paid. `OPENAI_REASONING_EFFORT` defaults to `low`; the generator omits `temperature` unless effort is set to `none`, which not every OpenAI model supports.
-
-> [!CAUTION]
-> Never commit `.env`. It is git-ignored because environment files often hold secrets. Only `.env.example`, with placeholder or default values, belongs in the repository.
-
----
-
-### 6. Open the Repository in VS Code
-
-> [!NOTE]
-> Make sure you open VS Code from the project root so it automatically detects the environment created by `uv sync`.
-
-Launch VS Code in the project root folder:
-
-```bash
-code .
-```
-
-If you create a notebook to explore the data, select the Python environment created by `uv sync` as the kernel.
-
-## Reference Solution
-
-This repository includes a complete local reference implementation in [solution/](solution/).
-Use it to compare implementation choices and expected outputs. It is one way to solve the project, not the required structure for yours.
-
-See [solution/README.md](solution/README.md) for how to run it and how its files fit together.
-
-The reference uses Sentence Transformers and Qdrant local mode. The first semantic run downloads MiniLM; later runs can reuse its Hugging Face cache. The model revision is pinned and runs on CPU. Qdrant local mode needs neither Docker nor an account.
-
-## References & Further Reading
-
-- [Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks](https://arxiv.org/abs/2005.11401) - Lewis et al., 2020
-- [Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks](https://arxiv.org/abs/1908.10084) - Reimers and Gurevych, 2019
-- [OWASP LLM Prompt Injection Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html)
-- [Sentence Transformers Semantic Search](https://www.sbert.net/examples/sentence_transformer/applications/semantic-search/README.html)
-- [Qdrant Local Quickstart](https://qdrant.tech/documentation/quickstart/)
-- [Ragas metrics](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/) and [TruLens RAG triad](https://www.trulens.org/getting_started/core_concepts/rag_triad/) for extending evaluation beyond the supplied baseline.
+Keep real keys out of Git, logs, prompts and browser code. For ordinary local
+execution, use an ignored `.env`; in OpenShell, use its configured credential
+handling rather than copying the real key into the workload. The exact
+OpenShell template and approved access must be reviewed before use.
