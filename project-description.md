@@ -18,9 +18,6 @@ Build and evaluate a local RAG application that answers from approved sources,
 preserves citations, abstains when evidence is insufficient or inapplicable,
 and treats retrieved instructions as untrusted data.
 
-The separate [reference solution](solution/README.md) demonstrates one
-complete implementation. It is not the only valid design.
-
 ## Input Data
 
 The knowledge base is fictional and intentionally compact so that failures are
@@ -115,9 +112,9 @@ Answer relevance and faithfulness may be implemented through a clearly
 documented deterministic rubric or an evaluated model-based judge. A metric
 without its rubric is not interpretable.
 Citation correctness alone does not establish
-[faithfulness](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/faithfulness/). The reference
-checks literal support for extractive answers and leaves live paraphrases
-unrated until independently reviewed.
+[faithfulness](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/faithfulness/).
+Literal support can be checked for extractive answers; live paraphrases need
+independent review rather than assuming that a valid citation proves support.
 
 ## Suggested Repository Layout
 
