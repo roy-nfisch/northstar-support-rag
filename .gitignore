@@ -19,7 +19,5 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
-# Generated reference-solution artifacts
+# Generated local index and runtime traces; reviewed reports belong in Git.
 storage/
-solution/reports/*.json
-!solution/reports/reference_evaluation.md
