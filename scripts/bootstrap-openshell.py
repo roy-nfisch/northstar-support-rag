@@ -44,8 +44,8 @@ def config(path):
     for key in ("gateway", "workspace", "sandbox"):
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", data[key]):
             raise ValueError(f"Invalid {key}")
-    if not re.fullmatch(r"[a-zA-Z0-9./:_-]+@sha256:[0-9a-f]{64}|sha256:[0-9a-f]{64}", data["image"]):
-        raise ValueError("image must be an immutable registry digest or local sha256 image ID")
+    if data["image"] != "rag-tools:reviewed" and not re.fullmatch(r"[a-zA-Z0-9./:_-]+@sha256:[0-9a-f]{64}|sha256:[0-9a-f]{64}", data["image"]):
+        raise ValueError("image must be rag-tools:reviewed, an immutable registry digest or local sha256 image ID")
     policy = (path.parent / data["policy"]).resolve()
     if not policy.is_file():
         raise ValueError("Policy file does not exist")
@@ -56,7 +56,7 @@ def config(path):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("plan", "create", "check"), nargs="?", default="plan")
-    parser.add_argument("--config", type=Path, default=ROOT / "config/openshell/runtime.local.json")
+    parser.add_argument("--config", type=Path, default=ROOT / "config/openshell/runtime.json")
     args = parser.parse_args(argv)
     snapshot = None
     try:
@@ -91,10 +91,6 @@ def main(argv=None):
         if not isinstance(inventory, list) or any(not isinstance(s, dict) or "name" not in s for s in inventory):
             raise ValueError("Unexpected sandbox inventory format")
         exists = any(s["name"] == settings["sandbox"] for s in inventory)
-        command = base + ["sandbox", "create", "--name", settings["sandbox"],
-                          "--from", settings["image"], "--policy", settings["policy"],
-                          "--approval-mode", "manual", "--no-auto-providers", "--detach",
-                          "--", "/bin/sh", "-c", "exec sleep infinity"]
         if args.mode == "check":
             if not exists:
                 raise ValueError("Sandbox does not exist")
@@ -110,6 +106,16 @@ def main(argv=None):
         image = json.loads(run(["docker", "image", "inspect", settings["image"], "--format", "{{json .}}"]))
         if not isinstance(image, dict) or image.get("Os") != "linux" or image.get("Architecture") not in ("arm64", "amd64"):
             raise ValueError("Expected a locally available Linux arm64/amd64 image")
+        image_id = image.get("Id", "")
+        if not isinstance(image_id, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
+            raise ValueError("Image inspection did not return a valid immutable local ID")
+        # Resolve the built local tag once. Retagging during confirmation cannot
+        # change the image supplied to OpenShell.
+        selected_image = image_id if settings["image"] == "rag-tools:reviewed" else settings["image"]
+        command = base + ["sandbox", "create", "--name", settings["sandbox"],
+                          "--from", selected_image, "--policy", settings["policy"],
+                          "--approval-mode", "manual", "--no-auto-providers", "--detach",
+                          "--", "/bin/sh", "-c", "exec sleep infinity"]
         print(f"Local image architecture: {image['Architecture']}. Verify it matches the gateway before confirming.")
         print("Policy to review:")
         print(Path(settings["policy"]).read_text())

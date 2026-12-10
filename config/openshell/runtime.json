@@ -1,0 +1,7 @@
+{
+  "gateway": "openshell",
+  "workspace": "default",
+  "sandbox": "rag-workspace",
+  "image": "rag-tools:reviewed",
+  "policy": "sandbox-policy.yaml"
+}
