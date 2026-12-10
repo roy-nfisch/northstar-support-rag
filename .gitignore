@@ -21,3 +21,8 @@ Thumbs.db
 
 # Generated local index and runtime traces; reviewed reports belong in Git.
 storage/
+
+# Machine-specific OpenShell settings, never credentials.
+config/openshell/*.local.json
+config/openshell/*.local.yaml
+config/openshell/image/.env
