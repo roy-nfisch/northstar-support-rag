@@ -4,12 +4,11 @@ A local-first support assistant being built as part of the neuefische AI bootcam
 It will answer from the supplied knowledge base, cite its evidence, and decline
 to answer when the evidence is missing or does not apply.
 
-**Status: development setup in progress.** The architecture is accepted, and the
-OpenShell bootstrap and tooling image are implemented on this branch. The image
-has passed a local ARM64 build and non-root Docker checks, including the terminal
-warning. Fresh OpenShell boot and shell checks also passed. Dependency/model
-cache preparation and checkout handover are still pending. No RAG application,
-API, UI or evaluation results have been implemented yet.
+**Status: development setup.** The architecture and OpenShell bootstrap are in
+place. CPU dependencies and pinned model-cache preparation have been verified.
+OpenShell dependency installation, model-cache transfer and checkout handover
+are still pending. The RAG application, API, UI and evaluation reports are not
+implemented yet.
 
 ## The plan
 
@@ -42,15 +41,18 @@ python3 scripts/bootstrap-openshell.py plan
 ```
 
 The preview creates nothing. Follow the guide for approved sandbox creation.
-There is no application startup command yet. Most application dependencies still
-come from the course template and will be simplified before implementation.
+There is no application startup command yet. The dependencies are reduced to
+the CPU baseline. Follow the [model-cache steps](docs/openshell.md#cpu-dependencies-and-minilm-cache)
+to prepare and verify the pinned snapshot without an API key.
 
 ## Repository map
 
 ```text
 .
-├── config/openshell/         # Non-secret sandbox settings and policy
-│   └── image/               # Digest-pinned development Dockerfile
+├── config/
+│   ├── minilm.json          # Pinned model files and checksums
+│   └── openshell/           # Non-secret sandbox settings and policy
+│       └── image/           # Digest-pinned development Dockerfile
 ├── data/
 │   ├── knowledge_base/      # 10 supplied Markdown sources
 │   └── evaluation/          # 6 calibration and 16 final cases, unchanged
@@ -58,8 +60,8 @@ come from the course template and will be simplified before implementation.
 │   ├── adr/                 # Accepted architecture and decisions
 │   ├── Agents.md            # Working and documentation conventions
 │   └── openshell.md         # Environment setup and verification
-├── scripts/                 # OpenShell bootstrap
-├── tests/bootstrap/         # Unit and opt-in Docker tests, selected by markers
+├── scripts/                 # OpenShell and model-cache bootstrap
+├── tests/bootstrap/         # Bootstrap, cache and CPU checks
 ├── project-description.md   # Course brief and submission checklist
 ├── .env.example             # User repository settings and optional values, no secrets
 └── pyproject.toml, uv.lock   # Python dependencies and locked versions

@@ -265,8 +265,62 @@ prove that an OpenShell sandbox boots or that SSH works.
 
 Verified on ARM64: image build, non-root Docker checks, and credential-free
 OpenShell boot and shell checks, including non-login `sh` with the explicit
-startup setting. AMD64 execution, private Git authentication, dependency/model
-cache setup and SSH client handover remain pending.
+startup setting. AMD64 execution and private Git authentication remain pending.
+Host model-cache preparation is verified. Installing dependencies and transferring
+and verifying the snapshot in OpenShell, plus SSH client handover, are still pending.
+
+## CPU dependencies and MiniLM cache
+
+The project installs CPU-only PyTorch. MiniLM needs no API key.
+The [ADR](adr/001-rag-pipeline.md#cpu-dependencies-and-pinned-model-cache)
+explains the dependency and cache choices.
+
+On the **host machine**, from the project root:
+
+```sh
+uv sync --locked
+uv run --no-project --python 3.13 scripts/bootstrap/model-cache.py download
+uv run --no-project --python 3.13 scripts/bootstrap/model-cache.py verify
+uv run --locked python scripts/bootstrap/model-cache.py check
+```
+
+The download/verify commands need only Python's standard library. The explicit
+uv command avoids an older system `python3`. `check` needs the locked environment.
+
+`config/minilm.json` records the pinned revision, required files and checksums.
+Downloads use public HTTPS without a Hugging Face token or login cache.
+An unrecognised redirect host stops the download for review.
+
+Files are staged under ignored `storage/models/minilm/`. The helper checks every
+file before publishing the revision directory and reuses an existing valid cache.
+Missing or changed files, symbolic links and unexpected entries stop the check.
+Preserve a damaged snapshot for inspection and choose a new `--cache-dir` rather
+than overwriting it.
+
+Prepare one snapshot at a time in a private directory. Do not modify it while
+transferring or loading it. Checksums detect changes, not malicious concurrent editing.
+
+`check` loads the verified local Safetensors files on CPU, with remote code and
+token use disabled. It checks two short encodings, not retrieval quality.
+
+For the opt-in real-model integration check, set the path
+printed by the download command. With the current manifest, for example:
+
+```sh
+export RAG_MODEL_CACHE="$PWD/storage/models/minilm/1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+uv run --locked pytest tests/bootstrap/test_model_cache.py -m integration
+```
+
+After separate transfer approval, upload **only** the verified snapshot directory
+to the matching `storage/models/minilm/<revision>` inside the prepared checkout.
+Stop if that destination already exists. Verify it there with the same manifest
+before use. Never transfer `.venv`, a complete Hugging Face cache or login files.
+This keeps model-download hosts out of the sandbox policy.
+
+The host commands above do not change OpenShell. Before running `uv sync` there,
+review and approve uv's package routes. The current development policy does not
+include the extra PyTorch CPU-wheel hosts. Do not enable general internet access
+to work around a blocked download.
 
 ## Credentials and scoped access
 
@@ -298,10 +352,11 @@ profile is configured for Chat Completions only. The future generator must use
 that route, or the configuration must be reviewed together with its implementation.
 No live generation is enabled just by checking in this file.
 
-No model-storage access is included yet. Select one MiniLM revision and review
-its files and redirects before adding routes. Alternatively, explicitly stage
-a verified public-model cache. CPU dependency cleanup must also precede new
-package registries. A failed download is not permission for general internet.
+No model-storage access is included. The pinned revision and public-file hashes
+are in `config/minilm.json`. Use the host-staged workflow above, then approve and
+verify the snapshot transfer separately. CPU-wheel package routes also need
+separate review before sandbox installation. A failed download is not permission
+for general internet.
 
 #### Apply development access only after approval
 
@@ -402,11 +457,11 @@ process after attachment. Check only whether the variable has the
 Before a real token, verify replacement with a controlled dummy-only fixture
 and inspect allowed/denied endpoint decisions. Wrong host, repository and method
 must be denied without credential disclosure. A GitHub 401 or successful public
-read does not prove replacement or private authentication. These live tests are
-still pending, not simulated by the offline template tests.
+read does not prove replacement or private authentication. Offline template tests
+do not prove these live checks passed.
 Any controlled replacement fixture must have its own dummy-only profile and
 test server. Never change the production profile to bind a real token to it.
-That fixture and live deny checks are a separately approved verification step.
+Run the fixture and live deny checks only with approval.
 
 ### 5. Store a real token only after approval
 

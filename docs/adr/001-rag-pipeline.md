@@ -305,7 +305,7 @@ flowchart TB
   RAG -->|"Live mode: placeholder credential"| PROXY
   AGENT -->|"Approved development requests"| PROXY
   PROXY -->|"Bound OpenAI route only"| AI["OpenAI API: optional live generation"]
-  PROXY -->|"Scoped reads / approved Git actions"| DEV["Package/model hosts and project GitHub repo"]
+  PROXY -->|"Scoped reads / approved Git actions"| DEV["Package hosts and project GitHub repo"]
   classDef api fill:#dbeafe,stroke:#1d4ed8,color:#172554
   classDef pipeline fill:#cffafe,stroke:#0e7490,color:#164e63
   classDef index fill:#ede9fe,stroke:#6d28d9,color:#2e1065
@@ -423,10 +423,9 @@ GitHub access still require the separate reviewed grants below.
   temporary/device paths — do not grant the workload the host home directory or keys.
 - **Packages:** allow only the verified package-manager executable to read the
   package index/files over HTTPS. Installation is not permission to publish.
-- **Embeddings:** bootstrap only the pinned MiniLM revision using reviewed model
-  download routes, then use its cache locally. Check actual redirect/storage hosts.
-  do not grant general internet access when a model download fails. An explicitly
-  staged public-model cache is an alternative if narrow download rules are impractical.
+- **Embeddings:** use the pinned host-staged public snapshot described below,
+  without model-host grants in the sandbox. A future direct-download alternative
+  requires separate review of the exact revision, files and redirect/storage hosts.
 - **OpenAI:** baseline mode has no provider attachment requirement. Before live
   runs, store a dedicated development key through trusted host-side administration.
   the workload receives a placeholder. Bind it to the selected API host, route,
@@ -453,6 +452,44 @@ limits are useful controls, not a hard provider-wide budget guarantee.
 Placeholders can also be inherited by child processes. Send only supplied
 fictional or separately reviewed non-sensitive inputs to OpenAI — respect the
 corpus privacy rules instead of forwarding arbitrary user secrets or personal data.
+
+### CPU dependencies and pinned model cache
+
+Keep Sentence Transformers, NumPy, Pydantic and local Qdrant. Remove unused
+LangChain/provider adapters and direct CLI/dotenv dependencies. Add API/server
+packages and the OpenAI SDK when implementing those features.
+
+Use uv's explicit CPU-only PyTorch index. The previous PyPI lock included CUDA,
+NVIDIA and Triton packages on Linux. Setting `device="cpu"` changes execution,
+not the installed dependencies. Keep the compatible release and lock its CPU
+builds. Check Python 3.13 wheels for Linux ARM64/AMD64 and macOS ARM64, without
+claiming that wheel availability proves execution on every platform.
+
+`config/minilm.json` is the source of truth for the MiniLM repository, full commit,
+384 dimensions, exact file allowlist, sizes and SHA-256 checksums. Download only
+Safetensors, required tokenizer/configuration files and the model card. No pickle
+weights, training scripts or alternate runtimes. The weight hash comes from the
+pinned upstream LFS metadata. Small-file hashes were computed after checking the
+bytes against the pinned tree's Git blob IDs. These checks trust the publisher
+and HTTPS metadata, not an independent security audit or signature.
+
+Use `scripts/bootstrap/model-cache.py` to stage public files on the host without
+the Hugging Face SDK or login lookup. Verify them before publishing
+`storage/models/minilm/<revision>`. Reuse valid snapshots, but never silently
+repair a damaged cache. Failed downloads must not publish a completed snapshot.
+Use a private directory with one writer. Hash checks do not protect against
+another process changing files during use. Redirects and reads are bounded,
+but socket timeouts are not a hard end-to-end cancellation guarantee.
+
+Transfer only the verified model directory, never a host environment or complete
+Hugging Face cache. This avoids granting model-host access to OpenShell. Package
+installation there still needs separately approved routes, including the CPU-wheel
+hosts. No credential attachment is required for public model/package preparation.
+
+Verify offline loading with CPU placement, `local_files_only=True`,
+`trust_remote_code=False` and Safetensors. A small finite-vector smoke check proves
+the environment can encode, not that retrieval or answers are correct. Retrieval
+quality remains part of the ingestion/retrieval implementation.
 
 ### Verification before calling the setup ready
 
