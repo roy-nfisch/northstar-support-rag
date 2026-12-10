@@ -1,3 +1,5 @@
 **
 !Dockerfile
 !.dockerignore
+!shell-warning.sh
+!shell-warning.LICENSE
