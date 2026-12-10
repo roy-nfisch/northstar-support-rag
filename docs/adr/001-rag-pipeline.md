@@ -348,14 +348,15 @@ are resolved on the trusted side, not handed to the agent. Baseline answering
 uses the local model/index without an OpenAI call. Evaluation labels stay in the
 evaluator — Grafana shows runtime behaviour, not evidence of answer correctness.
 
-### Configuration files to prepare
+### Project configuration files
 
-| Proposed file | Responsibility |
+| File | Responsibility |
 |---|---|
-| `config/openshell/sandbox-policy.example.yaml` | Complete creation-time filesystem/process/network policy — review executable paths for the chosen image |
-| `config/openshell/openai-profile.example.yaml` | Rules-only credential binding and allowed OpenAI request route — no real key |
-| `config/openshell/github-profile.example.yaml` | Rules-only HTTPS Git access scoped to this student repository — no personal repositories |
-| `config/openshell/runtime.example.json` | Non-secret gateway, workspace, sandbox, image and policy settings — not an OpenShell policy |
+| `config/openshell/sandbox-policy.yaml` | Complete creation-time filesystem/process/network policy — review executable paths for the chosen image |
+| `config/openshell/development-policy.yaml` | Complete project development policy, requiring separate review before application |
+| `config/openshell/openai-profile.yaml` | Rules-only credential binding and allowed OpenAI request route — no real key |
+| `config/openshell/github-profile.yaml` | Rules-only HTTPS Git access scoped to this student repository — no personal repositories |
+| `config/openshell/runtime.json` | Non-secret gateway, workspace, sandbox, image and policy settings — not an OpenShell policy |
 | `scripts/bootstrap-openshell.py` | Reviewed non-secret bootstrap for a new sandbox — preflight, explicit confirmation and verification |
 | `docs/openshell.md` | Separate host-admin and sandbox commands, bootstrap, forwarding, verification and recovery |
 
@@ -363,7 +364,7 @@ Runtime values are separate from retrieval/generation settings in calibration
 and frozen JSON. Cache locations and loopback forwarding are configured during
 later environment preparation and handover, not accepted as bootstrap JSON fields.
 
-Templates are tracked — machine-specific policy exports and
+Project configurations are tracked — machine-specific policy exports and
 credential material are not. No passwords, keys, private host paths or copied
 login caches belong in these files.
 
@@ -379,8 +380,9 @@ The bootstrap should:
 1. Check supported OpenShell/runtime versions, pinned image, required tools,
    target name, port availability and rendered policy paths. Offer a plan-only
    preview before any change.
-2. Render non-secret settings from the example into ignored local configuration.
-   lint the complete policy, show intended permissions and require confirmation
+2. Read the checked-in project settings, with an explicit optional local override.
+   Resolve the built image tag to an immutable ID, lint the complete policy,
+   show intended permissions and require confirmation
    before sandbox creation. Never silently reuse an existing sandbox or overwrite
    its policies/providers — stop on conflicts and explain recovery.
 3. Create the sandbox with the reviewed policy and establish the single checkout.
