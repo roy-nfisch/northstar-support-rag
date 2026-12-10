@@ -14,6 +14,8 @@
   For example, bootstrap tests belong in `tests/bootstrap/test_bootstrap.py`.
   Keep unit, integration and Docker tests with their subject and use markers to
   select the test level. Do not create top-level test-level folders.
+- Keep bootstrap-only helper scripts under `scripts/bootstrap/` and their tests
+  under `tests/bootstrap/`. Keep unit/integration markers explicit on tests or classes.
 
 ## Branch names
 
