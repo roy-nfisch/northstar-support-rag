@@ -2,14 +2,16 @@
 
 Date: 9 December 2026
 
-Status: **Proposed — review before implementation**
+Status: **Accepted by Roy — 10 December 2026**
+
+PR #1 merged the design. Acceptance is not authorization to start implementation,
+change live policies or make paid calls; ask before each milestone starts.
 
 ## Why
 
 Build our own Northstar assistant for the [course brief](../../project-description.md).
 It must retrieve approved evidence, cite answers, abstain when evidence does not
-apply, and demonstrate its limits through evaluation. Target the end of this week.
-
+apply, and demonstrate its limits through evaluation.
 ## Proposed decisions
 
 - **API first.** FastAPI serves one small HTML/JavaScript UI. No separate frontend
@@ -594,8 +596,9 @@ serving traffic. Package/model downloads are setup operations, not runtime servi
 
 ## Proposed monitoring — Prometheus and Grafana
 
-Keep this a small, optional extension after the required answering and evaluation
-work. Expose a local `GET /metrics` endpoint for Prometheus; Grafana reads that
+Schedule this small monitoring increment after NFISCH-44 and before NFISCH-45
+(NFISCH-49). Confirm deferral if Thursday progress is slower; the Compose stack
+remains opt-in at startup. Expose a local `GET /metrics` endpoint for Prometheus; Grafana reads that
 time-series store, not the RAG application's JSON reports directly.
 
 Start with one dashboard:
@@ -624,8 +627,8 @@ Select the scrape target for the chosen run option, rather than starting a secon
 
 Acceptance: a known API request changes the expected counter, latency is observed,
 and a forced test error appears without leaking content. This proposal does not
-start containers or apply additional network permissions. Confirm its priority
-against the Friday deadline before implementation.
+start containers or apply additional network permissions. Plan/review this
+increment before implementation; do not silently drop it or required evaluation.
 
 ## Proposed layout
 
@@ -663,12 +666,16 @@ against the Friday deadline before implementation.
 ## Trade-offs and review gate
 
 The UI, CI, OpenShell and live comparison expand the assignment. Keep one process,
-one vector backend, one provider and three milestone PRs; keep the single Grafana
-dashboard optional and defer broader monitoring,
+one vector backend, one provider and three milestone PRs; schedule the single
+Grafana dashboard after the API, with explicit deferral when needed, and defer broader monitoring,
 rerankers, agents, deployment and elaborate abstractions. Prefer short orchestration
 and tests for observable behaviour over duplicating the reference's module count.
 
-Confirm this design before implementation. [NFISCH-37](https://testbrew.atlassian.net/browse/NFISCH-37)
-tracks design approval and links the three implementation tasks, their subtasks,
-PR boundaries and Friday scope risk. Jira is the work-tracking source; do not
-maintain a duplicate task checklist here.
+The design is accepted. [NFISCH-37](https://testbrew.atlassian.net/browse/NFISCH-37)
+records approval and links the implementation tasks, subtasks and milestone
+boundaries. Remind Roy to plan/review before each milestone and obtain independent
+review before its PR/merge. Next-task suggestions include the recommended model,
+reasoning, prerequisites and proposed checks; these do not widen permissions.
+Docker and OpenAI remain in scope. Agree a per-run model and spending ceiling
+before paid checks; account credit is not that ceiling. Jira is the work-tracking
+source; do not maintain a duplicate task checklist here.
