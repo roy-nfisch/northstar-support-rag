@@ -1,12 +1,14 @@
 # Northstar Support RAG
 
-A local-first support assistant built as part of the neuefische AI bootcamp.
+A local-first support assistant being built as part of the neuefische AI bootcamp.
 It will answer from the supplied knowledge base, cite its evidence, and decline
 to answer when the evidence is missing or does not apply.
 
-**Status: planning.** No application, API, UI or evaluation results have been
-implemented yet. The supplied reference solution has been removed so we can
-build our own implementation.
+**Status: development setup in progress.** The architecture is accepted, and the
+OpenShell bootstrap and tooling image are implemented on this branch. The image
+has passed a local ARM64 build and non-root Docker smoke test. Fresh sandbox
+verification and checkout handover are still pending. No RAG application, API,
+UI or evaluation results have been implemented yet.
 
 ## The plan
 
@@ -18,27 +20,43 @@ The UI will show answers, citations, retrieved evidence and response times.
 It will also expose the index summary, evaluation cases and saved results so
 reviewers can inspect the decisions, not just read an aggregate score.
 
-- [Plan, tasks and PR boundaries in Jira](https://testbrew.atlassian.net/browse/NFISCH-37)
-- [Proposed architecture and decisions](docs/adr/001-rag-pipeline.md)
+- [Architecture and decisions](docs/adr/001-rag-pipeline.md)
+- [Project plan in Jira](https://testbrew.atlassian.net/browse/NFISCH-47)
 - [Assignment requirements](project-description.md)
+
+## Development setup
+
+Follow the [OpenShell setup guide](docs/openshell.md) to build the tooling image,
+preview the sandbox settings and run the bootstrap checks. Creation, credentials
+and checkout handover need separate approval. This is a development environment,
+not the application's Docker deployment.
+
+The guide also covers the offline unit tests and opt-in Docker smoke test.
+There is no application startup command yet. Most application dependencies still
+come from the course template and will be simplified before implementation.
 
 ## Repository map
 
 ```text
 .
+├── config/openshell/         # Non-secret sandbox settings and policy
+│   └── image/               # Development Dockerfile and optional build settings
 ├── data/
-│   ├── knowledge_base/        # 10 supplied Markdown sources
-│   └── evaluation/            # 6 calibration and 16 final cases, unchanged
-├── docs/adr/                 # Proposed architecture before implementation
-├── project-description.md    # Course brief and submission checklist
-├── .env.example              # OpenAI placeholders only; never real secrets
-└── pyproject.toml, uv.lock    # Supplied environment; simplify in the setup task
+│   ├── knowledge_base/      # 10 supplied Markdown sources
+│   └── evaluation/          # 6 calibration and 16 final cases, unchanged
+├── docs/
+│   ├── adr/                 # Accepted architecture and decisions
+│   ├── Agents.md            # Working and documentation conventions
+│   └── openshell.md         # Environment setup and verification
+├── scripts/                 # OpenShell bootstrap
+├── tests/bootstrap/         # Unit and opt-in Docker tests, selected by markers
+├── project-description.md   # Course brief and submission checklist
+├── .env.example             # Future live-generation settings, no secrets
+└── pyproject.toml, uv.lock   # Python dependencies and locked versions
 ```
 
-The proposed source, test, configuration and report layout is in the ADR.
-There are no runnable project commands yet. The checked-in dependencies still
-come from the course template; dependency cleanup and lockfile verification
-belong to the first implementation PR.
+The proposed application and report layout is in the ADR. The supplied reference
+solution was removed so we can build our own implementation.
 
 ## Evaluation approach
 
@@ -53,7 +71,8 @@ establish production reliability.
 
 ## Credentials
 
-Keep real keys out of Git, logs, prompts and browser code. For ordinary local
-execution, use an ignored `.env`; in OpenShell, use its configured credential
-handling rather than copying the real key into the workload. The exact
-OpenShell template and approved access must be reviewed before use.
+Keep real keys out of Git, logs, prompts, images and browser code. The baseline
+will need no OpenAI key. For live generation inside OpenShell, keep the real key
+outside the workload and use reviewed credential handling. The root `.env.example`
+is for future ordinary local execution, not a way to inject real keys into the
+sandbox. Retrieval and evaluation settings belong in JSON, not credential files.
