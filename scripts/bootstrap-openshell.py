@@ -114,6 +114,8 @@ def main(argv=None):
         selected_image = image_id if settings["image"] == "rag-tools:reviewed" else settings["image"]
         command = base + ["sandbox", "create", "--name", settings["sandbox"],
                           "--from", selected_image, "--policy", settings["policy"],
+                          # OpenShell exec sessions do not inherit Docker's ENV.
+                          "--env", "ENV=/etc/profile.d/openshell-warning.sh",
                           "--approval-mode", "manual", "--no-auto-providers", "--detach",
                           "--", "/bin/sh", "-c", "exec sleep infinity"]
         print(f"Local image architecture: {image['Architecture']}. Verify it matches the gateway before confirming.")

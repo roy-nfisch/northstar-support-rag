@@ -122,6 +122,8 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(self.invoke("create"), 0)
         command = next(c for c in self.calls if "create" in c)
         self.assertIn("--no-auto-providers", command)
+        self.assertEqual(command[command.index("--env") + 1],
+                         "ENV=/etc/profile.d/openshell-warning.sh")
         self.assertIn("manual", command)
         self.assertNotIn("--provider", command)
         self.assertNotIn("--upload", command)

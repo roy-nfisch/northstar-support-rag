@@ -7,10 +7,9 @@ to answer when the evidence is missing or does not apply.
 **Status: development setup in progress.** The architecture is accepted, and the
 OpenShell bootstrap and tooling image are implemented on this branch. The image
 has passed a local ARM64 build and non-root Docker checks, including the terminal
-warning. The bootstrap passed a fresh OpenShell check with the earlier image.
-The updated image still needs an OpenShell check. Scoped development access and
-checkout handover are still pending. No RAG application, API, UI or evaluation
-results have been implemented yet.
+warning. Fresh OpenShell boot and shell checks also passed. Dependency/model
+cache preparation and checkout handover are still pending. No RAG application,
+API, UI or evaluation results have been implemented yet.
 
 ## The plan
 

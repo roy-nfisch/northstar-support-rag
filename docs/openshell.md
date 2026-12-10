@@ -46,12 +46,19 @@ The image includes the banner directly because the guide's runtime installer
 intentionally refuses to run outside OpenShell, including during Docker builds.
 No installer guard was weakened.
 
+The bootstrap also sets the non-secret `ENV=/etc/profile.d/openshell-warning.sh`
+in the sandbox's creation settings. Docker's image environment alone does not
+reach OpenShell exec sessions, so non-login `sh` needs this explicit setting.
+It is a shell startup path, not a credential.
+
 The banner appears once per interactive shell with terminal output. Non-interactive
 commands and SSH probes stay quiet. A `dumb` terminal gets plain text rather than
 colour codes. Bash login/non-login and sh startup are covered by the image hooks.
 Custom startup files, an overridden `ENV`, or disabling startup processing can
 bypass them. This is a visual reminder, not a security control or proof of isolation.
 Rebuild the development image to receive it. This does not update existing sandboxes.
+Sandboxes created before the explicit `ENV` setting need separate review before
+replacement. Do not delete an existing workspace to pick up this change.
 
 Codex installs from npm during the build. No manual archive or login files are
 needed. Codex is required inside the sandbox for the Codex Desktop SSH workflow,
@@ -232,6 +239,22 @@ uv run --locked pytest -m integration tests/bootstrap tests/openshell
 RAG_TOOLS_IMAGE=rag-tools:reviewed uv run --locked pytest -m docker tests/bootstrap
 ```
 
+After creating a separately approved, credential-free test sandbox, check the
+actual OpenShell exec startup path from the **host machine**:
+
+```sh
+RAG_TEST_SANDBOX=rag-sh-check uv run --locked pytest -m integration tests/bootstrap/test_shell_warning.py
+```
+
+Here `rag-sh-check` is an example of a prepared, running test sandbox. Use its
+actual name. These opt-in tests only execute shell probes. They do not create or
+start sandboxes, attach providers, or change policies. They verify the warning
+without setting `ENV` in the test command, and check that automated commands
+with a TTY stay quiet. The color probe sets `TERM=xterm`, not `ENV`.
+It uses gateway `openshell` and workspace `default`, ignoring gateway-endpoint
+and insecure-TLS environment overrides.
+Leave `RAG_TEST_SANDBOX` unset for offline-only checks.
+
 Tests carry explicit pytest decorators: `unit`, `integration` or `docker`.
 Unit tests fake external commands. Integration tests exercise real local Git
 configuration isolation and OpenShell policy lint. Profile lint is opt-in because
@@ -240,11 +263,10 @@ The opt-in Docker tests check the built toolchain as UID 1000 and the terminal
 warning, without network, credentials or mounted host files. These tests do not
 prove that an OpenShell sandbox boots or that SSH works.
 
-Verified on ARM64: image build and non-root Docker checks, including the terminal
-warning. The bootstrap previously passed a fresh OpenShell run with the earlier
-image. The updated warning image has not been run in OpenShell. AMD64 execution,
-scoped development-access tests, dependency/model cache setup and SSH handover
-remain pending.
+Verified on ARM64: image build, non-root Docker checks, and credential-free
+OpenShell boot and shell checks, including non-login `sh` with the explicit
+startup setting. AMD64 execution, private Git authentication, dependency/model
+cache setup and SSH client handover remain pending.
 
 ## Credentials and scoped access
 
