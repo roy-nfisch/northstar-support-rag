@@ -1,0 +1,11 @@
+# Complete creation policy, no credentials. Check canonical tools paths first.
+version: 1
+filesystem_policy:
+  include_workdir: false
+  read_only: [/opt, /bin, /usr, /lib, /lib64, /etc, /proc, /sys, /dev/urandom, /dev/random, /dev/zero]
+  read_write: [/sandbox, /tmp, /dev/null, /dev/ptmx, /dev/pts]
+landlock:
+  compatibility: hard_requirement
+# Start without network grants. NFISCH-52 reviews package/model/Git/login routes.
+# No inherited taxi rules, providers or broad package-index exception.
+network_policies: {}
