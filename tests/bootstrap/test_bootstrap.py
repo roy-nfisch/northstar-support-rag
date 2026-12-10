@@ -17,9 +17,7 @@ spec = importlib.util.spec_from_file_location("bootstrap", SCRIPT)
 bootstrap = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bootstrap)
 
-pytestmark = pytest.mark.unit
-
-
+@pytest.mark.unit
 class BootstrapTests(unittest.TestCase):
     def test_gateway_overrides_stop_before_any_command(self):
         for variable, value in (
@@ -71,7 +69,7 @@ class BootstrapTests(unittest.TestCase):
         if "list" in args:
             return '{"sandboxes": [], "next_page_token": ""}'
         if args[:3] == ["docker", "image", "inspect"]:
-            return '{"Os":"linux", "Architecture":"arm64"}'
+            return json.dumps({"Os": "linux", "Architecture": "arm64", "Id": "sha256:" + "a" * 64})
         return ""
 
     def invoke(self, mode, runner=None):
@@ -81,6 +79,30 @@ class BootstrapTests(unittest.TestCase):
     def test_plan_never_creates(self):
         self.assertEqual(self.invoke("plan"), 0)
         self.assertFalse(any("create" in c for c in self.calls))
+
+    def test_built_tag_is_resolved_to_immutable_image_for_creation(self):
+        self.path.write_text(json.dumps(self.data | {"image": "rag-tools:reviewed"}))
+        with patch("builtins.input", return_value="rag-workspace"):
+            self.assertEqual(self.invoke("create"), 0)
+        command = next(c for c in self.calls if "create" in c)
+        assert command[command.index("--from") + 1] == "sha256:" + "a" * 64
+
+    def test_invalid_inspected_image_id_stops_creation(self):
+        def runner(args):
+            if args[:3] == ["docker", "image", "inspect"]:
+                return '{"Os":"linux", "Architecture":"arm64", "Id":"mutable-tag"}'
+            return self.fake_run(args)
+        with patch("builtins.input") as prompt, self.assertRaises(SystemExit):
+            self.invoke("create", runner)
+        prompt.assert_not_called()
+
+    def test_registry_digest_is_preserved_instead_of_local_config_id(self):
+        reference = "registry.invalid/team/tools@sha256:" + "b" * 64
+        self.path.write_text(json.dumps(self.data | {"image": reference}))
+        with patch("builtins.input", return_value="rag-workspace"):
+            self.assertEqual(self.invoke("create"), 0)
+        command = next(c for c in self.calls if "create" in c)
+        assert command[command.index("--from") + 1] == reference
 
     def test_missing_or_wrong_image_stops_before_confirmation(self):
         for value in (None, '{"Os":"windows", "Architecture":"amd64"}'):

@@ -30,14 +30,28 @@ docker build -t rag-tools:reviewed config/openshell/image
 docker image inspect rag-tools:reviewed --format '{{.Id}}'
 ```
 
-Keep the image ID from the second command for the next step. For example,
-`sha256:<image-id>` means the complete `sha256:` value printed by Docker,
-without angle brackets.
+The checked-in configuration uses this local `rag-tools:reviewed` tag.
+The bootstrap resolves it to an immutable local image ID before approval and
+uses that ID for creation, even if the tag is changed while you confirm.
 
 The image contains Python **3.13.18**, uv **0.13.13**, Node **26.15.0 LTS**,
 Codex **0.175.0**, Git and basic shell tools on Debian Bookworm LTS.
 The Python, uv and Node images are pinned by digest in the Dockerfile.
 Node and uv are copied from build stages, not started as separate services.
+
+Interactive Bash and sh terminals show a red warning not to enter real keys,
+passwords or deployment tokens. It reuses the warning from
+[openshell-dev-guide](https://github.com/roygrssmn/openshell-dev-guide/blob/main/tools/install-shell-warning.sh).
+The image includes the banner directly because the guide's runtime installer
+intentionally refuses to run outside OpenShell, including during Docker builds.
+No installer guard was weakened.
+
+The banner appears once per interactive shell with terminal output. Non-interactive
+commands and SSH probes stay quiet. A `dumb` terminal gets plain text rather than
+colour codes. Bash login/non-login and sh startup are covered by the image hooks.
+Custom startup files, an overridden `ENV`, or disabling startup processing can
+bypass them. This is a visual reminder, not a security control or proof of isolation.
+Rebuild the development image to receive it. This does not update existing sandboxes.
 
 Codex installs from npm during the build. No manual archive or login files are
 needed. Codex is required inside the sandbox for the Codex Desktop SSH workflow,
@@ -52,22 +66,19 @@ an identical image.
 
 ## 2. Configure and preview the sandbox
 
-On the **host machine**:
-
-```sh
-cp -n config/openshell/runtime.example.json config/openshell/runtime.local.json
-vim config/openshell/runtime.local.json
-```
-
-Set `image` to the image ID from step 1. Review the gateway, workspace and sandbox
-name. The defaults use sandbox `rag-workspace` in workspace `default` on gateway
-`openshell`. The policy path is relative to the JSON file.
-
-Preview the settings and creation command:
+Use the checked-in `config/openshell/runtime.json` directly. It selects sandbox
+`rag-workspace`, workspace `default`, gateway `openshell` and the restrictive
+`sandbox-policy.yaml`. No copied example or placeholder is required.
+On the **host machine**, preview the settings and creation command:
 
 ```sh
 python3 scripts/bootstrap-openshell.py plan
 ```
+
+If your gateway or workspace differs, copy `runtime.json` to the ignored
+`runtime.local.json`, edit it with `vim`, and pass
+`--config config/openshell/runtime.local.json` to each bootstrap command.
+The policy path is relative to the JSON file. Never put credentials in either file.
 
 The script checks the CLI version, policy syntax, existing sandbox names and
 local Linux image metadata. It prints the architecture for you to compare with
@@ -210,55 +221,315 @@ needs a separate decision because it can remove workspace data.
 
 ## Verification
 
+For the draft credential and network templates, see the steps below. Their
+tests check template contents and offline schemas, not live enforcement.
+
 From a prepared project environment:
 
 ```sh
-uv run --locked pytest -m unit tests/bootstrap/test_bootstrap.py
-RAG_TOOLS_IMAGE=rag-tools:reviewed uv run --locked pytest -m docker tests/bootstrap/test_image.py
+uv run --locked pytest -m unit tests/bootstrap tests/openshell
+uv run --locked pytest -m integration tests/bootstrap tests/openshell
+RAG_TOOLS_IMAGE=rag-tools:reviewed uv run --locked pytest -m docker tests/bootstrap
 ```
 
-Unit tests fake OpenShell commands. The opt-in Docker test checks the built
-toolchain as UID 1000 without network, credentials or mounted host files.
-Neither test proves that an OpenShell sandbox boots or that SSH works.
+Tests carry explicit pytest decorators: `unit`, `integration` or `docker`.
+Unit tests fake external commands. Integration tests exercise real local Git
+configuration isolation and OpenShell policy lint. Profile lint is opt-in because
+it can contact the gateway. These integration tests make no remote Git requests.
+The opt-in Docker tests check the built toolchain as UID 1000 and the terminal
+warning, without network, credentials or mounted host files. These tests do not
+prove that an OpenShell sandbox boots or that SSH works.
 
-Verified on ARM64: image build, non-root Docker smoke test and a fresh OpenShell
-bootstrap run. AMD64 execution, scoped development-access tests, dependency/model
-cache setup and SSH handover remain pending.
+Verified on ARM64: image build and non-root Docker checks, including the terminal
+warning. The bootstrap previously passed a fresh OpenShell run with the earlier
+image. The updated warning image has not been run in OpenShell. AMD64 execution,
+scoped development-access tests, dependency/model cache setup and SSH handover
+remain pending.
 
-## Optional image overrides
+## Credentials and scoped access
 
-The default build needs no `.env`. To change the image inputs on the **host machine**:
+These are project-specific configurations, not generic examples. They have not
+been applied to the live sandbox. Stop after step 1 until the configurations and
+the target sandbox have been reviewed. Do not attach real credentials to the
+bootstrap test sandbox. Every import, policy update and attachment needs approval.
+
+### 1. Review the configurations
+
+On the **host machine**, from the project root:
 
 ```sh
-cp -n config/openshell/image/.env.example config/openshell/image/.env
-vim config/openshell/image/.env
+openshell policy lint config/openshell/development-policy.yaml
 ```
 
-The example contains the Dockerfile's pinned image references. To find a new
-digest, inspect the chosen image, for example:
+Policy lint is offline. Profile lint can contact the configured gateway even
+though it does not register anything. After approving that read-only validation:
 
 ```sh
-docker buildx imagetools inspect python:3.13.18-slim-bookworm
+openshell profile lint --file config/openshell/github-profile.yaml
+openshell profile lint --file config/openshell/openai-profile.yaml
 ```
 
-This reads registry metadata, not builds an image. Replace the digest after
-`@sha256:` with the 64 hexadecimal characters shown in `Digest:`. Check Linux
-architecture support. Repeat for uv or Node if changing those inputs.
+The development policy keeps the bootstrap isolation settings and adds
+uv package reads, this repository's Git reads and the observed ARM64 Codex
+sign-in binary. The profile files contain rules, never credentials. The OpenAI
+profile is configured for Chat Completions only. The future generator must use
+that route, or the configuration must be reviewed together with its implementation.
+No live generation is enabled just by checking in this file.
 
-Review the local `.env` before loading it, because sourcing executes shell code.
-Keep only non-secret `PYTHON_IMAGE`, `UV_IMAGE` and `NODE_IMAGE` references there:
+No model-storage access is included yet. Select one MiniLM revision and review
+its files and redirects before adding routes. Alternatively, explicitly stage
+a verified public-model cache. CPU dependency cleanup must also precede new
+package registries. A failed download is not permission for general internet.
+
+#### Apply development access only after approval
+
+The initial sandbox has no network grants. Importing a credential profile does
+not replace its base policy. After explicit approval, use the trusted **host
+machine** to inspect the existing base and effective policies:
+
+```sh
+openshell --gateway openshell --workspace default policy get rag-workspace --base
+openshell --gateway openshell --workspace default policy get rag-workspace --full
+```
+
+Compare them with `config/openshell/development-policy.yaml`. Preserve the existing
+filesystem, Landlock and terminal protections. Check every attached profile and
+any global policy. This is a complete replacement, not a merge. Stop if it would
+discard unrelated settings, if a global policy overrides it, or if the repository
+or native executable paths do not match. Keep a private recovery copy of the
+authored base, not an effective-policy export presented as an authored file.
+
+Only after that review and approval, verify the named gateway's address and TLS
+trust in the host configuration. Run this guarded update, replacing names only
+with the reviewed target settings:
 
 ```sh
 (
   set -eu
-  set -a
-  . ./config/openshell/image/.env
-  set +a
-  docker build --build-arg PYTHON_IMAGE="$PYTHON_IMAGE" \
-    --build-arg UV_IMAGE="$UV_IMAGE" --build-arg NODE_IMAGE="$NODE_IMAGE" \
-    -t rag-tools:reviewed config/openshell/image
+  test -z "${OPENSHELL_GATEWAY_ENDPOINT-}" || { printf '%s\n' 'Gateway endpoint override refused' >&2; exit 1; }
+  case ${OPENSHELL_GATEWAY_INSECURE-} in
+    ''|0|false) ;;
+    *) printf '%s\n' 'Insecure gateway TLS refused' >&2; exit 1 ;;
+  esac
+  unset OPENSHELL_GATEWAY_ENDPOINT OPENSHELL_GATEWAY_INSECURE
+  openshell --gateway openshell --workspace default policy set rag-workspace \
+    --policy config/openshell/development-policy.yaml --wait
+  openshell --gateway openshell --workspace default policy get rag-workspace --full
 )
 ```
 
-Docker build does not load `.env` automatically. This subshell loads it only for
-the build. The local file is ignored by Git and excluded from the build context.
+Never add `--global` to this project update. Verify the effective result and
+allowed/denied requests before continuing. These instructions have not been
+executed for this increment. Later profile imports and credential commands need
+the same verified gateway and no endpoint or insecure-TLS overrides.
+
+### 2. Choose GitHub permissions
+
+For public reads, try without a token after approved Git network access.
+For a private repository, first select its owner/path in your **host shell**:
+
+```sh
+export RAG_GITHUB_REPOSITORY=roy-nfisch/mle-rag-pipeline-project
+```
+
+Use the corresponding GitHub account in the host browser. The commands above
+select this project explicitly. The helper has no default repository and derives
+the HTTPS URL from this value. A different target needs matching reviewed
+profile/policy routes before authentication, not broader wildcard permissions.
+
+1. Avatar → account **Settings** → **Developer settings**.
+2. **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+3. Give it a descriptive name and short expiry. Choose the resource owner from
+   the part before `/` in `RAG_GITHUB_REPOSITORY`.
+4. Choose **Only select repositories**, then the repository named after `/`.
+5. Repository permissions: **Contents → Read-only**. Metadata read access is
+   included automatically. Leave other optional permissions unset.
+
+Do not grant Contents write, Pull requests, Actions, Workflows or Administration.
+Git fetch/clone can read without push rights. Push/PR work needs a later explicit
+decision, matching network rules and token permissions. Do not widen a shared
+taxi token. Fine-grained tokens can also read public repositories, so the exact
+OpenShell repository route remains important.
+
+### 3. Import approved profiles on the host
+
+Inspect existing profile/provider names first. If one exists, compare its rules
+and attached sandboxes rather than overwriting it. After separate approval:
+
+```sh
+openshell --gateway openshell --workspace default profile import --file config/openshell/github-profile.yaml
+```
+
+This registers rules only. It does not create a token or attach credentials.
+Keep the OpenAI profile unimported until its route and purpose are agreed.
+
+### 4. Test with dummy credentials first
+
+After approval, use a **disposable sandbox**, not an existing project sandbox:
+
+```sh
+GITHUB_TOKEN=dummy-not-a-real-token openshell --gateway openshell --workspace default provider create \
+  --name northstar-github-dummy --type northstar-github-read --credential GITHUB_TOKEN
+openshell --gateway openshell --workspace default sandbox provider attach SCRATCH_SANDBOX northstar-github-dummy --wait
+```
+
+Replace `SCRATCH_SANDBOX` with the reviewed disposable sandbox name. Open a fresh
+process after attachment. Check only whether the variable has the
+`openshell:resolve:env:` prefix, never print its value or dump the environment.
+
+Before a real token, verify replacement with a controlled dummy-only fixture
+and inspect allowed/denied endpoint decisions. Wrong host, repository and method
+must be denied without credential disclosure. A GitHub 401 or successful public
+read does not prove replacement or private authentication. These live tests are
+still pending, not simulated by the offline template tests.
+Any controlled replacement fixture must have its own dummy-only profile and
+test server. Never change the production profile to bind a real token to it.
+That fixture and live deny checks are a separately approved verification step.
+
+### 5. Store a real token only after approval
+
+Use the trusted **host machine**, with host-side agent access inactive during
+secret entry. Shared clipboard can mirror a copied token into Tart. Keep that
+feature if desired, but enter the token without using the shared clipboard.
+Never send a real token through chat, a file in this repo or a VM terminal.
+
+First verify the named gateway's address and TLS trust in your trusted host
+configuration. Do not select a gateway from an unverified environment override.
+Then open **Bash** on the host and use this hidden-input command:
+
+```bash
+(
+  set +x
+  test -z "${OPENSHELL_GATEWAY_ENDPOINT-}" || { printf '%s\n' 'Gateway endpoint override refused' >&2; exit 1; }
+  case ${OPENSHELL_GATEWAY_INSECURE-} in
+    ''|0|false) ;;
+    *) printf '%s\n' 'Insecure gateway TLS refused' >&2; exit 1 ;;
+  esac
+  unset OPENSHELL_GATEWAY_ENDPOINT OPENSHELL_GATEWAY_INSECURE
+  IFS= read -r -s -p 'GitHub read-only token (hidden): ' GITHUB_TOKEN || exit 1
+  printf '\n'
+  test -n "$GITHUB_TOKEN" || exit 1
+  export GITHUB_TOKEN
+  openshell --gateway openshell --workspace default provider create \
+    --name northstar-github-key --type northstar-github-read --credential GITHUB_TOKEN
+)
+```
+
+The CLI reads the token from the environment, not a literal command argument.
+This does not protect it from other privileged host processes. If the record
+already exists, stop and inspect it instead of creating or replacing it blindly.
+Then, only for the approved project sandbox:
+
+```sh
+openshell --gateway openshell --workspace default sandbox provider attach rag-workspace northstar-github-key --wait
+```
+
+These names assume the default gateway/workspace and the new RAG sandbox.
+Use your reviewed settings, not the existing MLOps sandbox or bootstrap test.
+
+### 6. Use Git inside the sandbox
+
+Git does not automatically use `GITHUB_TOKEN`. This bootstrap-only helper lives
+under `scripts/bootstrap/`, not in the application. In a **fresh sandbox shell**,
+set the approved GitHub repository before running the check:
+
+```sh
+export RAG_GITHUB_REPOSITORY=roy-nfisch/mle-rag-pipeline-project
+python3 scripts/bootstrap/git-read-check.py
+```
+
+Alternatively, keep the non-secret settings in an ignored `.env` inside your
+checkout. Copy once, edit the required repository value, then export it:
+
+```sh
+cp -n .env.example .env
+vim .env
+set -a
+. ./.env
+set +a
+python3 scripts/bootstrap/git-read-check.py
+```
+
+The helper does not automatically load `.env`. Review it before sourcing because
+it is shell code. Keep only the documented non-secret settings in it, never
+`GITHUB_TOKEN` or `OPENAI_API_KEY`. Those placeholders come from the provider
+attachment and must not be overwritten. Optional entries are commented out so
+they do not override derived URLs or enable Docker tests accidentally.
+
+Use the same target inside the sandbox. For a different approved repository,
+replace `OWNER/REPOSITORY` below with its actual GitHub path:
+
+```sh
+export RAG_GITHUB_REPOSITORY=OWNER/REPOSITORY
+python3 scripts/bootstrap/git-read-check.py
+```
+
+`RAG_GITHUB_REPOSITORY` means GitHub's `owner/repository`, not a local directory.
+It is required, with no fallback. The helper derives `https://github.com/OWNER/REPOSITORY.git`
+from it. An optional `RAG_GIT_URL` must match that derived URL exactly. A missing
+or empty repository stops before Git or credential handling. Only GitHub HTTPS `.git` URLs are supported, without
+embedded credentials, query strings or redirects.
+
+These variables choose the read target, not its permissions. A different repo
+also needs separately reviewed matching profile/policy routes and token scope.
+The helper does not rewrite, apply or widen those rules automatically.
+
+The helper accepts only a placeholder and uses an isolated temporary directory,
+clean Git configuration, no credential prompts, no redirects and verified TLS.
+It retains explicit CA environment paths, but not repository/global Git config.
+If the injected CA was configured only in Git config, set the verified
+`GIT_SSL_CAINFO` path in the sandbox before running it. Never disable TLS.
+The encoded header contains a placeholder, not the real token. Do not enable
+HTTP tracing to troubleshoot. Errors do not echo raw Git stderr or headers.
+This is only a read check, not a general Git wrapper or automatic GUI login.
+Prepare clone/fetch during checkout handover and prove private access separately.
+
+### 7. Keep OpenAI and coding-agent login separate
+
+The baseline needs no application OpenAI key. Coding-agent sign-in uses its own
+flow and observed executable, not the RAG application's `OPENAI_API_KEY`.
+The development policy allows only the observed ARM64 native binary to contact the two named
+sign-in hosts. Recheck paths on AMD64 and after image changes.
+These are TCP host grants, not restrictions to sign-in URL paths. The executable
+can contact other HTTPS routes on those same hosts. Review that trade-off.
+
+Before live generation, agree the model, API route and per-run budget. Use a
+dedicated project key with only the required generation permission. Store it via
+trusted-host credential entry, validate dummy replacement first, attach it only
+after approval, then start fresh app processes. No curl access, model listing,
+file upload or second API route is granted by the proposal. One paid smoke call
+and paid evaluation remain separate approvals. A placeholder hides the key,
+but permitted calls can still spend quota.
+Likewise, an interpreter allowlist does not distinguish trusted app code from
+other code the agent runs using that interpreter.
+
+### Verify effective access before handover
+
+After any separately approved change, inspect `policy get rag-workspace --full`
+with the explicit gateway and workspace. Check the base, global policy and all
+attached profiles together. Preserve hard-required isolation and verified TLS.
+The development policy is a complete replacement candidate, not an additive
+fragment. Never apply it over an existing sandbox's settings without comparison.
+
+Acceptance includes successful allowed package/Git requests, denied wrong routes,
+dummy credential replacement, fresh-process behaviour, and cache-only model reuse.
+Record live evidence in Jira. Offline checks only:
+
+```sh
+uv run --locked pytest -m unit tests/bootstrap tests/openshell
+uv run --locked pytest -m integration tests/bootstrap tests/openshell
+```
+
+The first checks templates and the Git helper with synthetic inputs. The second
+runs local Git configuration checks and offline policy lint, skipping profile
+lint by default. After approval, opt
+into read-only gateway profile validation with:
+
+```sh
+OPENSHELL_PROFILE_LINT=1 uv run --locked pytest -m integration tests/bootstrap tests/openshell
+```
+
+None of these applies rules, attaches providers or proves runtime denial.
+
+References: [OpenShell profiles](https://docs.nvidia.com/openshell/v0.1.10/how-it-works/providers/profiles)
+and [GitHub token permissions](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).

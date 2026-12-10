@@ -1,0 +1,22 @@
+# Project Chat Completions profile. Attach only after live-generation approval.
+# No model discovery, file upload, curl access or paid call is enabled by this file.
+id: northstar-openai-generation
+display_name: Northstar live generation
+credentials:
+  - name: api_key
+    env_vars: [OPENAI_API_KEY]
+    required: true
+    auth_style: bearer
+    header_name: Authorization
+endpoints:
+  - host: api.openai.com
+    port: 443
+    path: /v1/chat/completions
+    protocol: rest
+    enforcement: enforce
+    rules:
+      - allow:
+          method: POST
+          path: /v1/chat/completions
+binaries:
+  - /usr/local/bin/python3.13

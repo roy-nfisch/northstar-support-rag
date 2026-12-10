@@ -16,6 +16,12 @@ RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && npm cache clean --force \
     && test "$(codex --version)" = 'codex-cli 0.175.0'
 # Program files only. Authentication is a separate sandbox setup step.
+COPY shell-warning.sh /etc/profile.d/openshell-warning.sh
+COPY shell-warning.LICENSE /usr/local/share/licenses/openshell-shell-warning/LICENSE
+RUN chmod 644 /etc/profile.d/openshell-warning.sh \
+    && printf '\n%s\n' '. /etc/profile.d/openshell-warning.sh' >> /etc/bash.bashrc
+# Login shells read /etc/profile.d. Non-login sh uses ENV only when interactive.
+ENV ENV=/etc/profile.d/openshell-warning.sh
 RUN groupadd --gid 1000 sandbox \
     && useradd --uid 1000 --gid 1000 --home-dir /sandbox --shell /bin/bash sandbox \
     && mkdir -p /sandbox && chown sandbox:sandbox /sandbox

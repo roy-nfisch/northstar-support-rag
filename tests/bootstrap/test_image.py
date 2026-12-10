@@ -6,9 +6,7 @@ import subprocess
 
 import pytest
 
-pytestmark = pytest.mark.docker
-
-
+@pytest.mark.docker
 @pytest.mark.skipif(not os.environ.get("RAG_TOOLS_IMAGE"), reason="Set RAG_TOOLS_IMAGE to a built image")
 def test_development_tools_work_without_network_as_non_root():
     image = os.environ["RAG_TOOLS_IMAGE"]

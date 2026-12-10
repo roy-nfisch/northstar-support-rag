@@ -1,0 +1,25 @@
+# Rules only. Import/attach is a separately approved host operation.
+id: northstar-github-read
+display_name: Northstar repository read access
+credentials:
+  - name: api_token
+    env_vars: [GITHUB_TOKEN]
+    required: true
+    auth_style: basic
+    header_name: Authorization
+endpoints:
+  - host: github.com
+    port: 443
+    path: /roy-nfisch/mle-rag-pipeline-project.git/**
+    protocol: rest
+    enforcement: enforce
+    rules:
+      - allow:
+          method: GET
+          path: /roy-nfisch/mle-rag-pipeline-project.git/info/refs*
+      - allow:
+          method: POST
+          path: /roy-nfisch/mle-rag-pipeline-project.git/git-upload-pack
+binaries:
+  - /usr/bin/git
+  - /usr/lib/git-core/git-remote-http
