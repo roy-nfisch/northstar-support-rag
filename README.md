@@ -6,8 +6,9 @@ to answer when the evidence is missing or does not apply.
 
 **Status: development setup in progress.** The architecture is accepted, and the
 OpenShell bootstrap and tooling image are implemented on this branch. The image
-has passed a local ARM64 build and non-root Docker smoke test. Fresh sandbox
-verification and checkout handover are still pending. No RAG application, API,
+has passed a local ARM64 build, non-root Docker smoke test and fresh OpenShell
+bootstrap check. Scoped development access and checkout handover are still
+pending. No RAG application, API,
 UI or evaluation results have been implemented yet.
 
 ## The plan

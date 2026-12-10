@@ -221,8 +221,8 @@ Unit tests fake OpenShell commands. The opt-in Docker test checks the built
 toolchain as UID 1000 without network, credentials or mounted host files.
 Neither test proves that an OpenShell sandbox boots or that SSH works.
 
-Verified locally on Linux ARM64: image build and non-root Docker smoke test.
-Fresh OpenShell boot, AMD64 execution, effective access checks, dependency/model
+Verified on ARM64: image build, non-root Docker smoke test and a fresh OpenShell
+bootstrap run. AMD64 execution, scoped development-access tests, dependency/model
 cache setup and SSH handover remain pending.
 
 ## Optional image overrides
