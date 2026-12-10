@@ -303,13 +303,25 @@ transferring or loading it. Checksums detect changes, not malicious concurrent e
 `check` loads the verified local Safetensors files on CPU, with remote code and
 token use disabled. It checks two short encodings, not retrieval quality.
 
-For the opt-in real-model integration check, set the path
+For the opt-in real-model integration and isolated Docker check, set the path
 printed by the download command. With the current manifest, for example:
 
 ```sh
 export RAG_MODEL_CACHE="$PWD/storage/models/minilm/1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 uv run --locked pytest tests/bootstrap/test_model_cache.py -m integration
+RAG_TOOLS_IMAGE=rag-tools:reviewed uv run --locked pytest tests/bootstrap/test_model_cache.py -m docker
 ```
+
+The two Dockerfiles have separate jobs:
+
+- `config/openshell/image/Dockerfile` builds the development tools for OpenShell.
+- `tests/bootstrap/cpu-model.Dockerfile` extends that image only to test locked
+  CPU dependencies and the model. Pytest builds it automatically, not as a second service.
+
+The test sends only approved files and the verified public snapshot to Docker.
+Dependency installation needs host network access. Encoding runs non-root with
+network disabled, no host mounts and no credentials. The container is removed,
+but its image stays cached. This test does not change an OpenShell sandbox.
 
 After separate transfer approval, upload **only** the verified snapshot directory
 to the matching `storage/models/minilm/<revision>` inside the prepared checkout.

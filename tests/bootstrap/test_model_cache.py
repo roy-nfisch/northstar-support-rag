@@ -7,6 +7,9 @@ import io
 import json
 import os
 from pathlib import Path
+import re
+import shutil
+import subprocess
 from unittest.mock import patch
 import urllib.error
 import urllib.request
@@ -216,3 +219,27 @@ def test_body_deadline_is_checked_after_reads_including_eof(tmp_path, body):
 def test_real_model_encodes_locally_on_cpu():
     manifest = cache.load_manifest(ROOT / "config/minilm.json")
     cache.check_cpu(Path(os.environ["RAG_MODEL_CACHE"]), manifest)
+
+
+@pytest.mark.docker
+@pytest.mark.skipif(not os.environ.get("RAG_MODEL_CACHE") or not os.environ.get("RAG_TOOLS_IMAGE"),
+                    reason="Set RAG_MODEL_CACHE and RAG_TOOLS_IMAGE for the isolated Linux CPU check")
+def test_real_model_in_non_root_container_without_network(tmp_path):
+    manifest = cache.load_manifest(ROOT / "config/minilm.json")
+    directory = cache.verify(Path(os.environ["RAG_MODEL_CACHE"]), manifest)
+    image = os.environ["RAG_TOOLS_IMAGE"]
+    assert re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9./:@_-]*", image)
+    # Whitelist the context. Never send the checkout, .env, Git or host cache.
+    for name in ("pyproject.toml", "uv.lock"):
+        shutil.copyfile(ROOT / name, tmp_path / name)
+    shutil.copyfile(ROOT / "scripts/bootstrap/model-cache.py", tmp_path / "model-cache.py")
+    shutil.copyfile(ROOT / "config/minilm.json", tmp_path / "minilm.json")
+    shutil.copytree(directory, tmp_path / "models" / manifest["revision"])
+    subprocess.run(["docker", "build", "--file", str(ROOT / "tests/bootstrap/cpu-model.Dockerfile"),
+                    "--build-arg", f"TOOLS_IMAGE={image}", "--iidfile", str(tmp_path / "image-id"), str(tmp_path)],
+                   check=True, capture_output=True, text=True, timeout=600)
+    image_id = (tmp_path / "image-id").read_text().strip()
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", image_id)
+    subprocess.run(["docker", "run", "--rm", "--pull=never", "--network=none", "--cap-drop=ALL",
+                    "--security-opt=no-new-privileges", image_id],
+                   check=True, capture_output=True, text=True, timeout=120)
