@@ -1,7 +1,8 @@
-"""Opt-in shell startup checks in an isolated development-image container."""
+"""Opt-in shell startup checks in Docker and a prepared OpenShell sandbox."""
 
 import os
 import re
+import shutil
 import subprocess
 
 import pytest
@@ -62,3 +63,29 @@ def test_dumb_terminal_gets_plain_warning(warning_image):
     assert output.count(TITLE) == 1
     assert output.index(TITLE) < output.index("STARTUP_DONE")
     assert "\x1b[" not in output
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not os.environ.get("RAG_TEST_SANDBOX"),
+                    reason="Set RAG_TEST_SANDBOX to a prepared running test sandbox")
+@pytest.mark.skipif(shutil.which("openshell") is None, reason="OpenShell CLI not installed")
+@pytest.mark.parametrize("interactive", [True, False])
+def test_non_login_sh_over_openshell_exec(interactive):
+    sandbox = os.environ["RAG_TEST_SANDBOX"]
+    assert re.fullmatch(r"[a-z0-9][a-z0-9-]{0,18}", sandbox)
+    # Do not supply ENV here: the sandbox's creation settings must provide it.
+    command = ["openshell", "--gateway", "openshell", "--workspace", "default",
+               "sandbox", "exec", sandbox, "--no-login-shell", "--tty", "--timeout", "30",
+               "--", "/usr/bin/env", "TERM=xterm", "/bin/sh",
+               "-ic" if interactive else "-c", "printf LIVE_SH_OK"]
+    # Keep the named gateway and verified TLS, regardless of ambient overrides.
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("OPENSHELL_GATEWAY_ENDPOINT", "OPENSHELL_GATEWAY_INSECURE")}
+    output = subprocess.run(command, check=True, capture_output=True, text=True,
+                            timeout=45, env=env).stdout
+    if interactive:
+        assert output.count(TITLE) == 1
+        assert output.index(TITLE) < output.index("LIVE_SH_OK")
+        assert "\x1b[1;31m" in output and "\x1b[0m" in output
+    else:
+        assert output == "LIVE_SH_OK"
