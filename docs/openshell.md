@@ -35,7 +35,7 @@ The bootstrap resolves it to an immutable local image ID before approval and
 uses that ID for creation, even if the tag is changed while you confirm.
 
 The image contains Python **3.13.18**, uv **0.13.13**, Node **26.15.0 LTS**,
-Codex **0.175.0**, Git and basic shell tools on Debian Bookworm LTS.
+Codex **0.175.0**, Git, Vim and basic shell tools on Debian Bookworm LTS.
 The Python, uv and Node images are pinned by digest in the Dockerfile.
 Node and uv are copied from build stages, not started as separate services.
 
@@ -266,8 +266,10 @@ prove that an OpenShell sandbox boots or that SSH works.
 Verified on ARM64: image build, non-root Docker checks, and credential-free
 OpenShell boot and shell checks, including non-login `sh` with the explicit
 startup setting. AMD64 execution and private Git authentication remain pending.
-Host model-cache preparation is verified. Installing dependencies and transferring
-and verifying the snapshot in OpenShell, plus SSH client handover, are still pending.
+Host model-cache preparation, locked dependency installation, snapshot transfer
+and offline CPU encoding in OpenShell are verified. SSH access, host VS Code
+and remote Codex command execution are also verified. Final checkout handover
+remains pending approval.
 
 ## CPU dependencies and MiniLM cache
 

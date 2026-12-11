@@ -6,7 +6,7 @@ FROM ${UV_IMAGE} AS uv
 FROM ${NODE_IMAGE} AS node
 FROM ${PYTHON_IMAGE}
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl git openssh-client ripgrep libatomic1 libstdc++6 \
+    ca-certificates curl git openssh-client ripgrep vim libatomic1 libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=uv /uv /usr/local/bin/uv
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
