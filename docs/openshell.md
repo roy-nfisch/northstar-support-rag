@@ -35,7 +35,7 @@ The bootstrap resolves it to an immutable local image ID before approval and
 uses that ID for creation, even if the tag is changed while you confirm.
 
 The image contains Python **3.13.18**, uv **0.13.13**, Node **26.15.0 LTS**,
-Codex **0.175.0**, Git and basic shell tools on Debian Bookworm LTS.
+Codex **0.175.0**, Git, Vim and basic shell tools on Debian Bookworm LTS.
 The Python, uv and Node images are pinned by digest in the Dockerfile.
 Node and uv are copied from build stages, not started as separate services.
 

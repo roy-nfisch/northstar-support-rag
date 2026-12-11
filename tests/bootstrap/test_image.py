@@ -20,6 +20,7 @@ uv --version | grep -q '^uv 0.13.13 '
 test "$(node --version)" = v26.15.0
 test "$(codex --version)" = 'codex-cli 0.175.0'
 git --version
+vim --version
 """
     subprocess.run(
         ["docker", "run", "--rm", "--pull=never", "--network=none", "--cap-drop=ALL",
