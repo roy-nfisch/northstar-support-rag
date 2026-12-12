@@ -170,6 +170,13 @@ Retain that result — any later changed-setting run is labelled exploratory.
 - `accepted_count`: chunks retained after the threshold, from zero to top_k.
   This is not a separate tunable K. Similarity is not a probability of correctness.
 
+For direct index searches, `LocalIndex.search(query, top_k=5)` requests up to
+five raw ranked chunks from Qdrant. The answer pipeline will read its validated
+`top_k` from the configuration snapshot and apply it to ranked evidence after
+safety filtering. It may request more raw candidates when filtering removes
+some. Changing this query-time setting does not require re-embedding or
+rebuilding the index.
+
 Record the ranking stage so metric comparisons remain meaningful. Tune threshold
 and applicability together: a nearby refund document does not establish that a
 different refund policy exists. Freeze chunking, embedding/revision, top_k,
@@ -674,12 +681,28 @@ increment before implementation — do not silently drop it or required evaluati
 
 ## Proposed layout
 
+Keep one `northstar_rag` package and one application process. The web UI calls
+`api.py`, which validates requests and owns the index lifetime. The API calls
+`RAGPipeline` in `pipeline.py`. The pipeline coordinates retrieval, evidence
+selection, generation, and validation through the domain components. The
+pipeline can be tested without FastAPI or a browser. Add it with cited answers,
+then add the API and web as their milestones need them.
+
+The corpus and index milestone keeps typed records with the code that owns them.
+Bootstrap and runtime share one standard-library snapshot validator. The local
+CLI takes filesystem paths as flags. The model pin and file digests stay in
+`config/minilm.json`. Schema and chunking defaults stay in code and are recorded
+in the index manifest so a rebuild can detect incompatible inputs.
+
 ```text
 .
 ├── src/northstar_rag/
-│   ├── models.py, settings.py     # Records and validated settings
-│   ├── ingestion.py              # Source loading and chunking
-│   ├── retrieval.py              # Embedding/index ownership and search
+│   ├── __main__.py               # Local rebuild and inspection commands
+│   ├── ingestion.py              # Documents, chunks and source loading
+│   ├── model_snapshot.py         # Shared manifest and snapshot validation
+│   ├── embedding.py              # Offline MiniLM token counts and embeddings
+│   ├── index.py                  # Local Qdrant ownership, rebuild and search
+│   ├── settings.py               # Validated application settings (later)
 │   ├── generation.py             # Extractive and OpenAI generators
 │   ├── pipeline.py               # Answer orchestration and guardrails
 │   ├── evaluation.py             # Cases, metrics, freeze/run evidence

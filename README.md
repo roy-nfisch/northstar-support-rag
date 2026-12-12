@@ -11,9 +11,12 @@ evaluation reports are still planned.
 
 ## The plan
 
-Start with a deterministic, no-key baseline. Build an API and a small web UI
-around the same pipeline, then compare the baseline with one OpenAI model.
-Use OpenShell as the default development environment.
+Start with a deterministic, no-key baseline in OpenShell. Keep one Python
+package and one application process. The web UI will call the FastAPI routes,
+which call the answer pipeline. The pipeline uses the retrieval and generation
+components and can be tested independently of the web and API. Add it with cited
+answers, then add the API and web as their milestones need them. Compare the
+baseline with one OpenAI model afterward.
 
 The UI will show answers, citations, retrieved evidence and response times.
 It will also expose the index summary, evaluation cases and saved results so
@@ -56,10 +59,12 @@ prepared host checkout.
 
 ```sh
 uv tool run --from ruff==0.14.13 ruff check src scripts tests
-uv run --locked --only-dev --inexact pytest -m unit
+uv run --locked --only-dev --inexact pytest -m unit --ignore=tests/retrieval/test_local_index.py
 ```
 
 `--inexact` keeps the CPU dependencies already installed in the active checkout.
+The unit job excludes the integration-only test file because it imports the
+CPU model and Qdrant packages during collection. The CPU job runs that file.
 On the **host machine**, run these commands from the project root to install the
 package with its locked CPU dependencies and build a wheel in `dist/`.
 
@@ -80,6 +85,54 @@ RAG_MODEL_CACHE="$PWD/storage/models/minilm/$revision" uv run --locked --no-sync
 
 Docker checks are opt-in. Run them on the **host machine** with Docker and the
 built development image by following the [Docker test commands](docs/openshell.md#verification).
+
+## Rebuild and inspect the local index
+
+In the active **OpenShell checkout**, run these commands from the project root
+in a POSIX shell. They require the locked CPU environment and the verified
+snapshot staged under `storage/models/minilm/`.
+
+```sh
+uv sync --locked
+uv run --locked --no-sync python -m northstar_rag rebuild
+uv run --locked --no-sync python -m northstar_rag inspect
+```
+
+Both commands print the document count, chunk count, and one sample chunk with
+its source ID, title, paragraph and chunk position. The default corpus is
+`data/knowledge_base/`, the model manifest is `config/minilm.json`, and the local
+Qdrant index lives under `storage/index/`. From another directory, pass explicit
+paths with `--corpus`, `--manifest`, `--model-cache`, and `--index`. The model
+cache path is the parent of the pinned revision directory. The default corpus
+and any path passed with `--corpus` must include all ten shipped source IDs.
+Use `--custom-corpus PATH` for a different Markdown corpus.
+
+The chunker keeps one paragraph per chunk when it fits. The title and model
+special tokens count toward the 256-WordPiece limit. For long paragraphs, it
+prefers sentence boundaries, then word boundaries, then character boundaries.
+Chunks have zero overlap. The index stores normalized 384-dimensional CPU
+embeddings and uses cosine similarity in local Qdrant.
+
+Stop any process using the index before rebuilding. A rebuild validates a fresh
+Qdrant directory before switching the active pointer. Failed rebuilds preserve
+the previous index, and inspection rejects an index from different sources or
+encoder settings. Old builds remain under `storage/index/`. With the index
+closed, remove only build directories you no longer need and keep the directory
+named in `storage/index/active`.
+
+The offline MiniLM and Qdrant integration test checks that a paraphrase
+retrieves the specific paragraph with the expected answer and source metadata.
+See the [presentation notes](docs/presentation/retrieval-decisions.md) for the
+chunking decision and a retrieval example where a document match missed the evidence.
+
+### Set the search result limit
+
+Python callers can pass `top_k` to an open index. For example,
+`index.search("How do I reset my password?", top_k=5)` requests up to five raw
+ranked chunks. The default is three. Changing the limit does not rebuild the
+index. The local CLI currently supports rebuild and inspection. The future
+answer pipeline will read its evidence budget from validated calibration or
+frozen settings.
 
 ## Repository map
 
