@@ -2,7 +2,7 @@
 
 Date: 9 December 2026
 
-Status: **Accepted by Roy — 10 December 2026**
+Status: **Accepted — 10 December 2026**
 
 PR #1 merged the design. Acceptance is not authorization to start implementation,
 change live policies or make paid calls — ask before each milestone starts.
@@ -92,7 +92,13 @@ Expected answers/labels belong to the evaluator only, never the answer pipeline.
 
 ## API and UI scope
 
-| Proposed route | What the reviewer can see or do |
+The current API implements health, question submission/random selection, index and
+case inspection, and a small browser UI. The routes use Pydantic contracts and
+call the existing local pipeline. The evaluation milestone owns evaluation
+execution, saved reports, and the actual-versus-expected report view. The
+[API guide](../api.md) describes the current server and that handoff.
+
+| Route | What the reviewer can see or do |
 |---|---|
 | `GET /health` | Readiness without private configuration or keys |
 | `POST /questions/ask` | Submit a typed or selected question — return answer/status, citations, evidence, configuration ID and server elapsed time |
@@ -109,12 +115,12 @@ runs without feeding labels to the pipeline. Display server elapsed time
 separately from browser round-trip latency — report timings per generation mode.
 The server validates approved case sets and configuration IDs, not arbitrary
 client file paths. Generation mode comes from the recorded configuration.
-reject conflicting overrides. Live calls additionally require server-side opt-in,
+Reject conflicting overrides. Live calls additionally require server-side opt-in,
 so selecting a mode in the browser cannot enable spending by itself.
 
 Run one API worker owning one index/client, opened and closed through application
 lifespan. Serialize answer/evaluation work behind one non-queued execution slot.
-reject competing work with `409 busy`. Snapshot settings for every ask/calibration/
+Reject competing work with `409 busy`. Snapshot settings for every ask/calibration/
 final run and check compatibility with the loaded index, not only on final runs.
 Reject changed embedding/chunk/corpus settings until a stopped-server rebuild and
 restart — never silently reuse stale vectors. Run blocking embedding/search/provider
@@ -134,14 +140,14 @@ diagnostic traces without exposing provider bodies or secrets to the browser.
 After client disconnect or a deadline, stop scheduling further cases, but hold
 the execution slot until underlying blocking work has actually finished. A
 cancelled coroutine does not kill its thread or guarantee a hard wall-time cap.
-use bounded SDK/network timeouts and never retry automatically. Test cancellation
+Use bounded SDK/network timeouts and never retry automatically. Test cancellation
 followed by another request before treating serialization as verified.
 
 The UI accepts a question typed by the user. A separate **Random question**
 button fills the same editable question box with an example. In either case,
 the user selects **Ask** to submit it through `POST /questions/ask`. Selection itself
 makes no LLM call and incurs no provider cost. Default to calibration cases.
-allow a separately maintained supplemental set for demos. Final-set inspection
+Allow a separately maintained supplemental set for demos. Final-set inspection
 is explicit and read-only — do not use random final cases to tune settings.
 Expected answers stay in the separate inspection view, never in the answer
 request. Return a clear error for an empty or unknown set. Test selection with
@@ -316,23 +322,19 @@ retained, fabricated citations, busy requests and operational failures.
 
 ## Proposed OpenShell environment and configuration
 
-**Design only.** No sandbox, policy, provider attachment or real credential is
-created by this ADR. Check the installed OpenShell version before producing
-templates — the sources below describe version 0.1.10, not a promise of compatibility
-with an uninspected installation.
+The project uses the OpenShell checkout at `/sandbox/mle-rag-pipeline-project`
+after the accepted handover. The Mac copy remains an inactive recovery copy.
+The coding agent, Python API, and local Qdrant run in the project sandbox. VS Code
+connects over SSH, and the host browser uses a loopback-forwarded UI/API port.
 
-After an explicit handover from the current Mac checkout, use a project-specific
-sandbox and one authoritative checkout at `/sandbox/mle-rag-pipeline-project`.
-This document does not migrate or synchronize the existing checkout.
-The coding agent, Python API and local Qdrant
-run there. VS Code connects over SSH — the Mac browser opens only a loopback-forwarded
-UI/API port. No second source checkout, writable host-home share or Docker socket.
-Check ports first — do not make the API publicly reachable to fix forwarding.
+The setup was reviewed with OpenShell 0.1.10. Check the installed version before
+applying templates to another environment. Live policy and credential changes
+use the trusted-host workflow in the [OpenShell guide](../openshell.md).
 
 ### Development environment layout
 
 This shows development boundaries — the earlier flowchart shows answer processing.
-All components below are proposed, not evidence of a running environment.
+Current setup and verification evidence are recorded in the OpenShell guide and Jira.
 
 ```mermaid
 flowchart TB
@@ -553,9 +555,10 @@ installation there still needs separately approved routes, including the CPU-whe
 hosts. No credential attachment is required for public model/package preparation.
 
 Verify offline loading with CPU placement, `local_files_only=True`,
-`trust_remote_code=False` and Safetensors. A small finite-vector smoke check proves
-the environment can encode, not that retrieval or answers are correct. Retrieval
-quality remains part of the ingestion/retrieval implementation.
+`trust_remote_code=False`, Safetensors, and `use_kernels=False`. Optional Hub
+kernel replacements stay disabled for this baseline. A small finite-vector smoke
+check proves the environment can encode, not that retrieval or answers are
+correct. Retrieval quality remains part of the ingestion/retrieval implementation.
 
 ### Verification before calling the setup ready
 
@@ -573,11 +576,15 @@ quality remains part of the ingestion/retrieval implementation.
 References: [OpenShell architecture](https://docs.nvidia.com/openshell/v0.1.10/about/architecture)
 and [provider endpoint binding](https://docs.nvidia.com/openshell/v0.1.10/how-it-works/providers/profiles).
 
-## Proposed Docker image and Compose
+## Docker image and Compose
 
-Include application packaging, not just a monitoring Compose file:
+The application image packages the API, UI, corpus, and locked CPU dependencies.
+It runs as UID 1000. Compose publishes the host port on loopback and keeps index
+and report state in named volumes. The model snapshot and calibration settings
+are mounted read-only. See the [container guide](../containers.md) for setup,
+start/stop commands, and isolated verification.
 
-| Proposed file | Responsibility |
+| File | Responsibility |
 |---|---|
 | `Dockerfile` | Build the CPU application image from a pinned Python base and locked dependencies — package the API, UI and supplied data |
 | `.dockerignore` | Exclude `.git`, `.env`, keys, local environments, caches and generated outputs from the build context |
@@ -704,8 +711,8 @@ serving traffic. Package/model downloads are setup operations, not runtime servi
 
 ## Proposed monitoring — Prometheus and Grafana
 
-Schedule this small monitoring increment after NFISCH-44 and before NFISCH-45
-(NFISCH-49). Confirm deferral if Thursday progress is slower — the Compose stack
+Schedule this small monitoring increment after the API and before baseline
+evaluation. Agree any deferral before starting evaluation. The Compose stack
 remains opt-in at startup. Expose a local `GET /metrics` endpoint for Prometheus — Grafana reads that
 time-series store, not the RAG application's JSON reports directly.
 
@@ -741,8 +748,8 @@ increment before implementation — do not silently drop it or required evaluati
 ## Proposed layout
 
 Keep one `northstar_rag` package and one application process. The web UI calls
-`api.py`, which validates requests and owns the index lifetime. The API calls
-`RAGPipeline` in `pipeline.py`. The pipeline coordinates retrieval, evidence
+the `api/` package, which validates requests and owns the index lifetime. The API
+calls `RAGPipeline` in `pipeline.py`. The pipeline coordinates retrieval, evidence
 selection, generation, and validation through the domain components. The
 pipeline can be tested without FastAPI or a browser. Add it with cited answers,
 then add the API and web as their milestones need them.
@@ -751,21 +758,29 @@ The corpus and index milestone keeps typed records with the code that owns them.
 Bootstrap and runtime share one standard-library snapshot validator. The local
 CLI takes filesystem paths as flags. The model pin and file digests stay in
 `config/minilm.json`. Schema and chunking defaults stay in code and are recorded
-in the index manifest so a rebuild can detect incompatible inputs.
+in the index manifest so a rebuild can detect incompatible inputs. The manifest
+also records the installed NumPy, Safetensors, Sentence Transformers, Tokenizers,
+PyTorch, and Transformers versions. A changed encoder stack requires a rebuild
+with the server stopped, including for indexes created before this identity
+was recorded. Answer traces include the resulting index identity.
 
 ```text
 .
 ├── src/northstar_rag/
-│   ├── __main__.py               # Local rebuild and inspection commands
+│   ├── __main__.py               # Rebuild, inspect, ask and serve commands
 │   ├── ingestion.py              # Documents, chunks and source loading
 │   ├── model_snapshot.py         # Shared manifest and snapshot validation
 │   ├── embedding.py              # Offline MiniLM token counts and embeddings
 │   ├── index.py                  # Local Qdrant ownership, rebuild and search
-│   ├── settings.py               # Validated application settings (later)
-│   ├── generation.py             # Extractive and OpenAI generators
+│   ├── settings.py               # Validated answering settings and identity
+│   ├── generation.py             # Extractive generator and output validation
 │   ├── pipeline.py               # Answer orchestration and guardrails
-│   ├── evaluation.py             # Cases, metrics, freeze/run evidence
-│   ├── api.py                    # Thin FastAPI routes
+│   ├── evaluation.py             # Planned metrics, freeze and saved runs
+│   ├── api/
+│   │   ├── __init__.py           # Public application factory
+│   │   ├── models.py             # Pydantic contracts and runtime settings
+│   │   ├── runtime.py            # Index lifetime and shared execution slot
+│   │   └── routes.py             # FastAPI routes and application lifespan
 │   └── web/                      # Small UI — calls the API
 ├── config/
 │   ├── calibration.json          # Editable settings, no secrets
@@ -778,6 +793,7 @@ in the index manifest so a rebuild can detect incompatible inputs.
 │   ├── generation/               # Extractive/live generator contracts
 │   ├── evaluation/               # Metrics, freeze and report checks
 │   ├── api/                      # Routes and request/response checks
+│   ├── container/                # Installed application image smoke checks
 │   └── fixtures/                 # Small supplemental inputs/expected outputs
 ├── reports/                      # Reviewed baseline/live reports
 ├── scripts/                      # Reviewed bootstrap and local maintenance
@@ -803,11 +819,9 @@ Grafana dashboard after the API, with explicit deferral when needed, and defer b
 rerankers, agents, deployment and elaborate abstractions. Prefer short orchestration
 and tests for observable behaviour over duplicating the reference's module count.
 
-The design is accepted. [NFISCH-37](https://testbrew.atlassian.net/browse/NFISCH-37)
-records approval and links the implementation tasks, subtasks and milestone
-boundaries. Remind Roy to plan/review before each milestone and obtain independent
-review before its PR/merge. Next-task suggestions include the recommended model,
-reasoning, prerequisites and proposed checks — these do not widen permissions.
+The design is accepted. Track milestone scope, approvals, and dependencies in
+the project tracker. Plan and review each milestone before implementation, and
+obtain independent review before its PR and merge. Task recommendations include
+the goal, prerequisites, model, reasoning level, and proposed checks.
 Docker and OpenAI remain in scope. Agree a per-run model and spending ceiling
-before paid checks — account credit is not that ceiling. Jira is the work-tracking
-source — do not maintain a duplicate task checklist here.
+before paid checks. Account credit is separate from that spending limit.
