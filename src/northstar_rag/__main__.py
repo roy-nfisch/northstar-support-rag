@@ -1,17 +1,68 @@
-"""Rebuild or inspect the local Northstar corpus index."""
+"""Rebuild or inspect the local index, or ask a Northstar support question."""
 
 import argparse
 import json
+import logging
+from dataclasses import asdict
 from pathlib import Path
+from time import perf_counter
 
 from .embedding import MiniLM
 from .index import open_index, rebuild_index
 from .ingestion import NORTHSTAR_SOURCE_IDS
+from .pipeline import (
+    Answer,
+    AnswerStatus,
+    AnswerTrace,
+    RAGPipeline,
+    question_text,
+)
+from .settings import AnswerSettings
+
+_LOG = logging.getLogger(__name__)
 
 
-def main() -> None:
+def _ask(
+    args: argparse.Namespace, corpus: Path, sources: frozenset[str]
+) -> None:
+    started = perf_counter()
+    if question_text(args.question) is None:
+        result = Answer(
+            AnswerStatus.INVALID_INPUT,
+            AnswerTrace(),
+            "empty_or_oversized_input",
+        )
+    else:
+        stage = "settings_unavailable"
+        try:
+            settings = AnswerSettings.load(args.settings)
+            stage = "index_unavailable"
+            model = MiniLM(args.manifest, args.model_cache)
+            with open_index(
+                args.index, corpus, model, required_sources=sources
+            ) as index:
+                stage = "answering_failed"
+                result = RAGPipeline(index).ask(args.question, settings)
+        except Exception as error:
+            _LOG.debug("Local ask failed (%s)", type(error).__name__)
+            result = Answer(
+                AnswerStatus.OPERATIONAL_ERROR, AnswerTrace(), stage
+            )
+    result.trace.timings_ms["cli_total"] = (perf_counter() - started) * 1000
+    print(json.dumps(asdict(result), indent=2, ensure_ascii=False))
+    if result.status == AnswerStatus.INVALID_INPUT:
+        raise SystemExit(2)
+    if result.status in (
+        AnswerStatus.INVALID_CITATION,
+        AnswerStatus.OPERATIONAL_ERROR,
+    ):
+        raise SystemExit(1)
+
+
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("rebuild", "inspect"))
+    parser.add_argument("operation", choices=("rebuild", "inspect", "ask"))
+    parser.add_argument("question", nargs="?", help="Support question for ask")
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument(
         "--corpus",
@@ -31,11 +82,18 @@ def main() -> None:
         "--model-cache", type=Path, default=Path("storage/models/minilm")
     )
     parser.add_argument("--index", type=Path, default=Path("storage/index"))
-    args = parser.parse_args()
-    corpus = args.custom_corpus or args.corpus
-    required_sources = (
-        frozenset() if args.custom_corpus else NORTHSTAR_SOURCE_IDS
+    parser.add_argument(
+        "--settings", type=Path, default=Path("config/calibration.json")
     )
+    return parser
+
+
+def _run_index_command(
+    args: argparse.Namespace,
+    corpus: Path,
+    required_sources: frozenset[str],
+    parser: argparse.ArgumentParser,
+) -> None:
     try:
         model = MiniLM(args.manifest, args.model_cache)
         if args.operation == "rebuild":
@@ -50,6 +108,21 @@ def main() -> None:
         print(json.dumps(summary, indent=2, ensure_ascii=False))
     except (OSError, ValueError, RuntimeError, KeyError) as error:
         parser.exit(1, f"Index operation stopped: {error}\n")
+
+
+def main() -> None:
+    parser = _build_parser()
+    args = parser.parse_intermixed_args()
+    if args.operation != "ask" and args.question is not None:
+        parser.error("a question is only used with ask")
+    corpus = args.custom_corpus or args.corpus
+    required_sources = (
+        frozenset() if args.custom_corpus else NORTHSTAR_SOURCE_IDS
+    )
+    if args.operation == "ask":
+        _ask(args, corpus, required_sources)
+    else:
+        _run_index_command(args, corpus, required_sources, parser)
 
 
 if __name__ == "__main__":
