@@ -23,7 +23,7 @@ jobs:
           enable-cache: false
       - run: uv python install
       - name: Lint Python
-        run: uv tool run --from ruff==0.14.13 ruff check src scripts tests
+        run: uv tool run --from ruff==0.17.7 ruff check src scripts tests
       - name: Run unit tests
         run: uv run --locked --only-dev pytest -m unit --ignore=tests/retrieval/test_local_index.py
 

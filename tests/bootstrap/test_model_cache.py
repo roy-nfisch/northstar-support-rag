@@ -218,7 +218,12 @@ def test_body_deadline_is_checked_after_reads_including_eof(tmp_path, body):
 @pytest.mark.skipif(not os.environ.get("RAG_MODEL_CACHE"), reason="Set RAG_MODEL_CACHE to a verified snapshot directory")
 def test_real_model_encodes_locally_on_cpu():
     manifest = cache.load_manifest(ROOT / "config/minilm.json")
-    cache.check_cpu(Path(os.environ["RAG_MODEL_CACHE"]), manifest)
+    transformers = importlib.import_module("sentence_transformers")
+    with patch.object(
+        transformers, "SentenceTransformer", wraps=transformers.SentenceTransformer
+    ) as factory:
+        cache.check_cpu(Path(os.environ["RAG_MODEL_CACHE"]), manifest)
+    assert factory.call_args.kwargs["model_kwargs"]["use_kernels"] is False
 
 
 @pytest.mark.docker

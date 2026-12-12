@@ -3,21 +3,24 @@ name = "mle-rag-pipeline-project"
 version = "0.1.0"
 requires-python = ">=3.13.18,<3.14"
 dependencies = [
-    "numpy>=2.2.6",
-    "pydantic>=2.13.4",
-    "qdrant-client>=1.18.0",
-    "sentence-transformers>=5.5.1",
-    "torch==2.14.1",
+    "fastapi>=0.168.0",
+    "numpy>=2.5.5",
+    "pydantic>=2.14.4",
+    "qdrant-client>=1.20.1",
+    "sentence-transformers>=6.3.0",
+    "torch==2.15.0",
+    "uvicorn>=0.56.0",
 ]
 
 [build-system]
-requires = ["uv_build==0.13.13"]
+requires = ["uv_build==0.13.15"]
 build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "pytest>=9.0.3",
-    "pyyaml>=6.0.3",
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "pyyaml>=6.0.4",
 ]
 
 [tool.pytest.ini_options]
@@ -44,3 +47,7 @@ torch = { index = "pytorch-cpu" }
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
+
+[tool.ruff.lint]
+# Keep the existing CI rule set explicit across Ruff upgrades.
+select = ["E4", "E7", "E9", "F"]

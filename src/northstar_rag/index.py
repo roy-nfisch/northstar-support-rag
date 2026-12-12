@@ -16,7 +16,7 @@ from uuid import NAMESPACE_URL, uuid5
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
-from .embedding import MiniLM
+from .embedding import MiniLM, encoder_runtime
 from .ingestion import (
     CHUNK_VERSION,
     TOKEN_LIMIT,
@@ -30,7 +30,7 @@ from .retrieval import SearchHit as SearchHit
 
 COLLECTION = "northstar"
 DISTANCE = Distance.COSINE
-INDEX_SCHEMA = 1
+INDEX_SCHEMA = 2
 
 
 @contextmanager
@@ -62,6 +62,7 @@ def _inputs(documents: list[Document], embedder: MiniLM) -> dict:
         "documents": {doc.document_id: doc.source_hash for doc in documents},
         "model_revision": embedder.revision,
         "model_manifest_sha256": embedder.fingerprint,
+        "encoder_runtime": encoder_runtime(),
         "dimension": DIMENSION,
         "distance": DISTANCE.value,
         "normalized": True,
