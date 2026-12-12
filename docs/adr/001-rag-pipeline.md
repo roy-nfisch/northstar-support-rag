@@ -170,12 +170,19 @@ Retain that result — any later changed-setting run is labelled exploratory.
 - `accepted_count`: chunks retained after the threshold, from zero to top_k.
   This is not a separate tunable K. Similarity is not a probability of correctness.
 
-For direct index searches, `LocalIndex.search(query, top_k=5)` requests up to
-five raw ranked chunks from Qdrant. The answer pipeline will read its validated
-`top_k` from the configuration snapshot and apply it to ranked evidence after
-safety filtering. It may request more raw candidates when filtering removes
-some. Changing this query-time setting does not require re-embedding or
-rebuilding the index.
+Python callers can pass `top_k` to an open index.
+
+```python
+hits = index.search("How do I reset my password?", top_k=5)
+```
+
+This requests up to five raw ranked chunks from Qdrant. The default is three.
+Changing the limit takes effect on the next search without rebuilding the
+index. The local CLI provides rebuild and inspection commands.
+
+The answer pipeline will read its validated `top_k` from the calibration or
+frozen configuration snapshot and apply it to ranked evidence after safety
+filtering. It may request more raw candidates when filtering removes some.
 
 Record the ranking stage so metric comparisons remain meaningful. Tune threshold
 and applicability together: a nearby refund document does not establish that a
