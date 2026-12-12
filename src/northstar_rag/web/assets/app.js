@@ -1,0 +1,241 @@
+const get = (id) => document.getElementById(id);
+const question = get('question');
+
+function element(tag, value = '', className = '') {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  node.className = className;
+  return node;
+}
+
+async function json(url, options) {
+  const response = await fetch(url, options);
+  const result = await response.json();
+  if (!response.ok && !result.trace) {
+    const error = new Error(
+      result.error?.message || 'The request could not be served.',
+    );
+    error.code = result.error?.code;
+    throw error;
+  }
+  return result;
+}
+
+function milliseconds(value) {
+  return `${value.toFixed(1)} ms`;
+}
+
+function showEvidence(trace) {
+  const passed = new Set(trace.passed_evidence.map(({ chunk }) =>
+    `${chunk.document_id}:${chunk.position}`));
+  const omitted = new Map(trace.omitted_evidence.map((event) =>
+    [event.chunk_id, event.reason]));
+  const rows = trace.ranked_safe.map(({ chunk, score }) => {
+    const id = `${chunk.document_id}:${chunk.position}`;
+    const details = element('details', '', 'evidence-row');
+    details.open = passed.has(id);
+    const summary = element('summary');
+    summary.append(element('strong', chunk.title),
+      element('span', score.toFixed(3), 'mono score'));
+    const annotation = passed.has(id) ? 'Passed to answer' :
+      (omitted.get(id) || 'Omitted').replaceAll('_', ' ');
+    details.append(
+      summary,
+      element('div', `${id} · ${annotation}`, 'mono evidence-id'),
+      element('p', chunk.text, 'body-text'),
+    );
+    return details;
+  });
+  get('evidence').replaceChildren(...rows);
+  get('evidence-empty').hidden = rows.length > 0;
+  const safety = trace.safety_events.map((event) =>
+    element('li', `${event.chunk_id} · ${event.reason.replaceAll('_', ' ')}`));
+  get('safety-events').replaceChildren(...safety);
+  get('safety-events').hidden = safety.length === 0;
+}
+
+const statusText = {
+  answered: ['Answered', 'good'],
+  abstained: ['Abstained', 'neutral'],
+  invalid_input: ['Invalid input', 'error'],
+  invalid_citation: ['Invalid citation', 'error'],
+  operational_error: ['Operational error', 'error'],
+  busy: ['Busy', 'error'],
+  answer_timeout: ['Timed out', 'error'],
+  invalid_request: ['Invalid request', 'error'],
+};
+
+function showStatus(code) {
+  const [label, tone] = statusText[code] || ['Error', 'error'];
+  const status = get('answer-status');
+  status.textContent = label;
+  status.className = `tag ${tone}`;
+  status.hidden = false;
+}
+
+function startAnswer(submittedQuestion) {
+  const status = get('answer-status');
+  status.hidden = true;
+  status.textContent = '';
+  get('answer-question').hidden = false;
+  get('answer-question').textContent = submittedQuestion;
+  get('answer-text').textContent = 'Checking local evidence…';
+  for (const id of ['citations', 'evidence', 'safety-events']) {
+    get(id).replaceChildren();
+  }
+  get('citations').hidden = true;
+  get('trace-content').hidden = true;
+  get('trace-empty').hidden = false;
+  get('trace-empty').textContent = 'Waiting for the local worker.';
+  for (const id of ['server-time', 'browser-time', 'config-id', 'answer-reason']) {
+    get(id).textContent = '';
+  }
+}
+
+function showAnswer(result, browserTime) {
+  showStatus(result.status);
+  get('answer-question').textContent = result.question;
+  get('answer-text').textContent = result.answer || (result.status === 'abstained'
+    ? 'No answer could be supported by the available evidence.'
+    : 'The request did not produce an answer.');
+  const citations = result.citations.map((id) => element('li', `[${id}]`));
+  get('citations').replaceChildren(...citations);
+  get('citations').hidden = result.citations.length === 0;
+  get('trace-empty').hidden = true;
+  get('trace-content').hidden = false;
+  get('server-time').textContent = milliseconds(result.server_elapsed_ms);
+  get('browser-time').textContent = milliseconds(browserTime);
+  get('config-id').textContent = result.trace.configuration_id || 'Unavailable';
+  get('answer-reason').textContent = result.reason || '—';
+  showEvidence(result.trace);
+}
+
+get('ask-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = get('submit-question');
+  button.disabled = true;
+  const submittedQuestion = question.value;
+  get('ask-message').textContent = '';
+  startAnswer(submittedQuestion);
+  const start = performance.now();
+  try {
+    const result = await json('/questions/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: submittedQuestion }),
+    });
+    showAnswer(result, performance.now() - start);
+  } catch (error) {
+    showStatus(error.code);
+    get('answer-text').textContent = error.message;
+    const elapsed = milliseconds(performance.now() - start);
+    get('trace-empty').textContent = `No request trace. Browser round trip ${elapsed}.`;
+  } finally {
+    button.disabled = false;
+    void checkHealth();
+  }
+});
+
+get('random').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const set = encodeURIComponent(get('random-set').value);
+    const example = await json(`/questions/random?set=${set}`);
+    question.value = example.question;
+    question.focus();
+    get('ask-message').textContent = '';
+  } catch (error) {
+    get('ask-message').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function caseCard(item) {
+  const row = element('article', '', 'case-row');
+  const questionDetails = element('div');
+  questionDetails.append(
+    element('span', item.id, 'mono muted'), element('h3', item.question),
+  );
+  const expected = element('div', '', 'case-expected');
+  const decision = item.should_abstain ? 'Expected abstention' : 'Expected answer';
+  expected.append(element('span', decision, 'tag neutral'));
+  if (item.expected_sources.length) {
+    const sources = item.expected_sources.join(', ');
+    expected.append(element('p', `Sources · ${sources}`, 'mono'));
+  }
+  if (item.required_terms.length) {
+    const terms = item.required_terms.join(', ');
+    expected.append(element('p', `Required terms · ${terms}`));
+  }
+  row.append(questionDetails, expected);
+  return row;
+}
+
+get('cases-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const set = get('case-set').value;
+  const button = event.submitter;
+  button.disabled = true;
+  get('case-list').replaceChildren();
+  get('case-message').textContent = 'Loading cases…';
+  try {
+    const result = await json(`/evaluation/cases?set=${encodeURIComponent(set)}`);
+    get('case-list').replaceChildren(...result.cases.map(caseCard));
+    const count = result.cases.length;
+    get('case-message').textContent = `${count} ${result.case_set} cases loaded.`;
+  } catch (error) {
+    get('case-message').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function showIndex() {
+  get('sample-text').textContent = 'Reading index summary…';
+  try {
+    const index = await json('/index');
+    get('documents').textContent = index.document_count;
+    get('chunks').textContent = index.chunk_count;
+    const sample = index.sample;
+    get('sample-title').textContent = sample?.title || '';
+    get('sample-id').textContent = sample ? [
+      `${sample.document_id}:${sample.position}`,
+      `Paragraph ${sample.paragraph}`,
+      `Part ${sample.part}`,
+    ].join(' · ') : '';
+    get('sample-text').textContent = sample?.text || 'No safe sample is available.';
+  } catch (error) {
+    get('sample-text').textContent = error.message;
+  }
+}
+
+const nav = document.querySelectorAll('[data-view]');
+nav.forEach((button) => {
+  button.addEventListener('click', () => {
+    const view = button.dataset.view;
+    for (const item of nav) {
+      const active = item === button;
+      item.classList.toggle('active', active);
+      if (active) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+      get(`${item.dataset.view}-view`).hidden = !active;
+    }
+    if (view === 'index') void showIndex();
+  });
+});
+
+async function checkHealth() {
+  const health = get('health');
+  try {
+    await json('/health', { cache: 'no-store' });
+    health.textContent = 'Local index ready';
+    health.classList.add('ready');
+  } catch {
+    health.textContent = 'Local answering unavailable';
+    health.classList.remove('ready');
+  }
+}
+
+void checkHealth();

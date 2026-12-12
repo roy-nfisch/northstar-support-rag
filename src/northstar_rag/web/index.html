@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Northstar Support</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="width top-inner">
+      <a class="brand" href="/" aria-label="Northstar Support home">
+        <span class="brand-icon" aria-hidden="true">✦</span>
+        <span>Northstar <span class="brand-light">Support</span></span>
+      </a>
+      <nav aria-label="Inspection views">
+        <button type="button" class="nav-button active" data-view="ask" aria-current="page">Ask</button>
+        <button type="button" class="nav-button" data-view="cases">Cases</button>
+        <button type="button" class="nav-button" data-view="index">Index</button>
+      </nav>
+      <p class="health" id="health" role="status">Checking local index…</p>
+    </div>
+  </header>
+  <main class="width">
+    <section id="ask-view" aria-labelledby="ask-title">
+      <div class="page-heading">
+        <h1 id="ask-title">Ask a support question</h1>
+        <p>Get a cited answer from Northstar’s indexed support articles.</p>
+      </div>
+      <div class="ask-grid">
+        <div class="stack">
+          <form id="ask-form" class="card composer">
+            <label for="question" class="field-label">Question</label>
+            <textarea id="question" rows="4" maxlength="2048" required placeholder="How do I reset my password?"></textarea>
+            <div class="actions">
+              <div class="picker">
+                <label for="random-set" class="visually-hidden">Random question set</label>
+                <select id="random-set">
+                  <option value="calibration">Calibration</option>
+                  <option value="supplemental">Supplemental</option>
+                </select>
+                <button id="random" type="button" class="secondary">Random question</button>
+              </div>
+              <button id="submit-question" type="submit" class="primary">Ask</button>
+            </div>
+            <p id="ask-message" class="message" role="status"></p>
+          </form>
+          <section class="card" aria-labelledby="answer-title">
+            <div class="card-header">
+              <h2 id="answer-title">Answer</h2>
+              <span id="answer-status" class="tag" hidden></span>
+            </div>
+            <p id="answer-question" class="answer-question" hidden></p>
+            <p id="answer-text" class="body-text" aria-live="polite">Your answer will appear here.</p>
+            <ul id="citations" class="chips" aria-label="Citations" hidden></ul>
+          </section>
+        </div>
+        <aside class="card trace" aria-labelledby="trace-title">
+          <div class="card-header"><h2 id="trace-title">Request trace</h2></div>
+          <p id="trace-empty" class="muted">Submit a question to inspect the evidence and timings.</p>
+          <div id="trace-content" hidden>
+            <dl class="trace-stats">
+              <div><dt>Server time</dt><dd id="server-time"></dd></div>
+              <div><dt>Browser round trip</dt><dd id="browser-time"></dd></div>
+              <div class="config"><dt>Configuration ID</dt><dd id="config-id" class="mono"></dd></div>
+              <div class="config"><dt>Reason</dt><dd id="answer-reason" class="mono"></dd></div>
+            </dl>
+            <h3>Ranked evidence</h3>
+            <p id="evidence-empty" class="muted" hidden>No safe chunks retrieved.</p>
+            <div id="evidence"></div>
+            <ul id="safety-events" class="trace-events" aria-label="Safety events" hidden></ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="cases-view" aria-labelledby="cases-title" hidden>
+      <div class="page-heading">
+        <h1 id="cases-title">Evaluation cases</h1>
+        <p>Review the questions, expected decisions, source IDs, and required terms.</p>
+      </div>
+      <div class="card">
+        <form id="cases-form" class="actions tools">
+          <div class="picker">
+            <label for="case-set" class="field-label">Case set</label>
+            <select id="case-set">
+              <option value="calibration">Calibration</option>
+              <option value="supplemental">Supplemental</option>
+              <option value="final">Final</option>
+            </select>
+          </div>
+          <button type="submit" class="secondary">Load cases</button>
+        </form>
+        <p id="case-message" class="message" role="status"></p>
+        <div id="case-list"></div>
+      </div>
+    </section>
+
+    <section id="index-view" aria-labelledby="index-title" hidden>
+      <div class="page-heading"><h1 id="index-title">Index</h1></div>
+      <div class="card">
+        <dl class="index-stats">
+          <div><dt>Documents</dt><dd id="documents">—</dd></div>
+          <div><dt>Chunks</dt><dd id="chunks">—</dd></div>
+        </dl>
+        <h2>Sample chunk</h2>
+        <p id="sample-title" class="field-label"></p>
+        <p id="sample-id" class="mono muted"></p>
+        <p id="sample-text" class="body-text" role="status"></p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
