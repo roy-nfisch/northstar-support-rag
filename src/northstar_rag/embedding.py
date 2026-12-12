@@ -1,0 +1,67 @@
+"""Offline CPU embeddings from the pinned MiniLM snapshot."""
+
+from hashlib import sha256
+from pathlib import Path
+
+import numpy as np
+import torch
+from sentence_transformers import SentenceTransformer
+
+from .ingestion import TOKEN_LIMIT
+from .model_snapshot import DIMENSION, parse_manifest, verify_snapshot
+
+
+class MiniLM:
+    def __init__(self, manifest_path: Path, cache_dir: Path):
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = parse_manifest(manifest_bytes)
+        self.fingerprint = sha256(manifest_bytes).hexdigest()
+        self.revision = manifest["revision"]
+        self.directory = cache_dir / self.revision
+        self._manifest = manifest
+        self._model = None
+
+    def _load(self) -> SentenceTransformer:
+        if self._model is not None:
+            return self._model
+        verify_snapshot(self.directory, self._manifest)
+
+        if torch.version.cuda is not None or torch.version.hip is not None:
+            raise ValueError("Expected a CPU-only PyTorch build")
+        model = SentenceTransformer(
+            str(self.directory),
+            device="cpu",
+            local_files_only=True,
+            trust_remote_code=False,
+            token=False,
+            model_kwargs={"use_safetensors": True},
+        )
+        if model.max_seq_length != TOKEN_LIMIT:
+            raise ValueError(
+                "Pinned MiniLM does not match the expected input limit"
+            )
+        self._model = model
+        return model
+
+    def token_count(self, text: str) -> int:
+        tokenizer = self._load().tokenizer
+        return len(
+            tokenizer(
+                text, add_special_tokens=True, truncation=False, verbose=False
+            )["input_ids"]
+        )
+
+    def encode(self, inputs: list[str]) -> list[list[float]]:
+        if any(self.token_count(text) > TOKEN_LIMIT for text in inputs):
+            raise ValueError(
+                "Encoder input exceeds the pinned MiniLM token limit"
+            )
+        vectors = self._load().encode(
+            inputs, normalize_embeddings=True, show_progress_bar=False
+        )
+        if (
+            vectors.shape != (len(inputs), DIMENSION)
+            or not np.isfinite(vectors).all()
+        ):
+            raise ValueError("MiniLM returned invalid embeddings")
+        return vectors.tolist()
