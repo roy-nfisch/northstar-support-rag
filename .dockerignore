@@ -1,0 +1,17 @@
+# The application build receives only its declared inputs.
+**
+!Dockerfile
+!.dockerignore
+!pyproject.toml
+!uv.lock
+!src/
+!src/**
+!config/
+!config/minilm.json
+!config/calibration.json
+!data/
+!data/**
+**/__pycache__/
+**/*.py[cod]
+**/.env
+**/.env.*

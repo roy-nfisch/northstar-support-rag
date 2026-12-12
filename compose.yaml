@@ -1,0 +1,35 @@
+name: northstar-rag
+
+services:
+  app:
+    build: .
+    image: northstar-rag:local
+    init: true
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TMPDIR: /tmp
+      SQLITE_TMPDIR: /tmp
+    volumes:
+      - ./storage/container-models/minilm:/app/storage/models/minilm:ro
+      - ./config/calibration.json:/app/config/calibration.json:ro
+      - index:/app/storage/index
+      - reports:/app/storage/reports
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 60s
+    # The probe command is inherited from the Dockerfile HEALTHCHECK.
+    healthcheck:
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      retries: 3
+
+volumes:
+  index:
+  reports:
