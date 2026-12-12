@@ -1,0 +1,7 @@
+{
+  "top_k": 5,
+  "similarity_threshold": 0.25,
+  "min_term_coverage": 1.0,
+  "context_chars": 6000,
+  "output_chars": 1600
+}
