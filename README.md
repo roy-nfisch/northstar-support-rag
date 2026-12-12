@@ -4,10 +4,60 @@ Northstar is a local-first support assistant project for the neuefische AI
 bootcamp. The goal is to answer questions from approved support articles, cite
 the evidence, and abstain when the evidence is missing or does not apply.
 
-**Current milestone:** rebuild and inspect a searchable index of all ten supplied
-Markdown articles. The index uses pinned MiniLM embeddings on CPU and Qdrant
-local mode. The corpus and index workflow runs without an OpenAI key. Cited
-answers, the API, the web UI, and evaluation reports are planned.
+The local CLI rebuilds and inspects a searchable index of all ten supplied
+Markdown articles, then answers or abstains with an evidence trace. It uses
+pinned MiniLM on CPU and Qdrant local mode without an OpenAI key. The API,
+web UI, and evaluation reports are planned.
+
+## Current project flow
+
+The CLI runs these steps locally in OpenShell. This diagram is maintained
+alongside changes to the implementation.
+
+```mermaid
+flowchart TD
+    subgraph Build[Rebuild the index]
+        D[10 Markdown articles] --> C[22 paragraph chunks]
+        C --> E[MiniLM CPU embeddings]
+        E --> I[(Local Qdrant index)]
+    end
+    I --> X[Inspect counts and sample metadata]
+    subgraph Answer[Ask a question]
+        Q[Question] --> QE[MiniLM CPU embedding]
+        QE --> S[Search for matching chunks]
+        S --> G[Filter unsafe text and check relevance]
+        G --> P[Fit complete paragraphs within the budget]
+        P --> V[Copy evidence and validate citations]
+        V --> A[Answer with source citations]
+        G --> N[Abstain when evidence is insufficient]
+        P --> N
+        V --> F[Report invalid output]
+    end
+    I --> S
+    CFG[calibration.json settings] -.-> G
+    CFG -.-> P
+
+    classDef build fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef storage fill:#ede9fe,stroke:#7c3aed,color:#2e1065
+    classDef answering fill:#cffafe,stroke:#0891b2,color:#164e63
+    classDef settings fill:#f1f5f9,stroke:#64748b,color:#0f172a
+    classDef success fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef abstention fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef error fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+
+    class D,C,E build
+    class I storage
+    class Q,QE,S,G,P,V,X answering
+    class CFG settings
+    class A success
+    class N abstention
+    class F error
+    style Build fill:#eff6ff,stroke:#93c5fd,color:#172554
+    style Answer fill:#ecfeff,stroke:#67e8f9,color:#164e63
+```
+
+The planned API and web UI will call the same pipeline. See the
+[ADR](docs/adr/001-rag-pipeline.md#proposed-layout) for those module boundaries.
 
 ## Rebuild and inspect the index
 
@@ -43,6 +93,25 @@ Read about [paragraph chunking](docs/presentation/retrieval-decisions.md#paragra
 and see the [Python search example](docs/adr/001-rag-pipeline.md#calibration-and-the-k-values)
 in the ADR.
 
+## Ask a support question
+
+After rebuilding the index, run this from the project root in the same
+OpenShell shell. Put the full question in quotes.
+
+```sh
+uv run --locked --no-sync python -m northstar_rag ask \
+  'Which payment details must I include when reporting a duplicate charge?'
+```
+
+The command returns JSON with a cited answer or a reason it could not answer,
+along with the evidence used. This example returns the duplicate-payment policy
+with `[billing-refunds]`.
+
+Answering uses the settings in `config/calibration.json`. Read how they control
+[evidence selection and answer length](docs/presentation/retrieval-decisions.md#local-answering).
+For command options and exit codes, see the
+[CLI reference in the ADR](docs/adr/001-rag-pipeline.md#local-cli-reference).
+
 ## Run the checks
 
 From the project root in the prepared **OpenShell checkout**, run lint and the
@@ -64,8 +133,9 @@ HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 \
   tests/bootstrap/test_model_cache.py tests/retrieval
 ```
 
-The retrieval smoke test checks that a paraphrase finds the paragraph containing
-the expected evidence, along with its source metadata. The
+The offline smoke test checks that a paraphrase finds the required evidence,
+returns a cited extract, answers a multi-source question, and abstains when a
+nearby policy does not apply. The
 [CI workflow](.github/workflows/ci.yml) runs both suites without repository
 secrets. The [Docker checks](docs/openshell.md#verification) run separately on the
 host machine and are opt-in.
@@ -74,10 +144,11 @@ host machine and are opt-in.
 
 | Path | Contents |
 | --- | --- |
-| [`src/northstar_rag/`](src/northstar_rag/) | Markdown ingestion, offline embeddings, local Qdrant, and the CLI |
+| [`src/northstar_rag/`](src/northstar_rag/) | Markdown ingestion, offline embeddings, local Qdrant, and cited answering |
 | [`config/minilm.json`](config/minilm.json) | Pinned model revision and snapshot checksums |
+| [`config/calibration.json`](config/calibration.json) | Provisional local answering settings |
 | [`data/`](data/) | The approved support articles and the calibration and final question sets |
-| [`tests/`](tests/) | Bootstrap, ingestion, and retrieval checks |
+| [`tests/`](tests/) | Bootstrap, ingestion, retrieval, and answering checks |
 | [`docs/presentation/`](docs/presentation/) | Design decisions and retrieval examples for the presentation |
 
 See the [course brief](project-description.md) for what the final system must

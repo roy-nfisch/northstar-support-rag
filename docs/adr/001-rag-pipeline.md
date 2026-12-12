@@ -28,7 +28,7 @@ apply, and demonstrate its limits through evaluation.
   rebuild command alongside reproducible fresh-environment setup.
   The baseline selects complete condition-preserving sentences/spans from the
   passed evidence (whole paragraphs where they fit) and appends source citations.
-  it never reconstructs omitted text and uses no generative model.
+  It never reconstructs omitted text and uses no generative model.
 - **One live provider next.** Add OpenAI after the baseline works. Select and
   record a current account-available model and spending limit before paid calls.
   Explicit baseline/live modes — no automatic provider or mode fallback.
@@ -180,9 +180,14 @@ This requests up to five raw ranked chunks from Qdrant. The default is three.
 Changing the limit takes effect on the next search without rebuilding the
 index. The local CLI provides rebuild and inspection commands.
 
-The answer pipeline will read its validated `top_k` from the calibration or
-frozen configuration snapshot and apply it to ranked evidence after safety
-filtering. It may request more raw candidates when filtering removes some.
+The local answer pipeline reads validated settings from `config/calibration.json`
+and applies `top_k` after safety filtering. It initially requests twice `top_k`,
+up to the current chunk count. It doubles that request if filtering leaves too
+few safe chunks and more indexed candidates are available. The score threshold
+then applies to the safe top-k list. Each ask validates the active index inputs
+against the corpus and MiniLM manifest before encoding the question. The trace
+records the settings, algorithm versions, and index fingerprint in a
+configuration snapshot. Freezing remains part of the evaluation milestone.
 
 Record the ranking stage so metric comparisons remain meaningful. Tune threshold
 and applicability together: a nearby refund document does not establish that a
@@ -196,6 +201,40 @@ For a generator-only comparison, hold retrieval settings fixed. If live
 calibration changes them, disclose that the experiment compares whole pipelines.
 Final questions and published reference results are already visible — describe
 this as a teaching evaluation, not an unseen held-out benchmark.
+
+### Local CLI reference
+
+Run commands from the project root in the prepared OpenShell checkout using a
+POSIX shell. `ask` reads `config/calibration.json` by default. Pass
+`--settings PATH` to select another settings file. Each ask checks the corpus
+and model manifest against the open index. Rebuild and reopen when those inputs
+change. Use `inspect` to investigate an `index_unavailable` result.
+
+The JSON result contains status, reason, answer, citations, and a trace of the
+configuration, timing, safety events, and evidence selection. Exit code `0`
+covers an answer or abstention, `2` means invalid input, and `1` means citation
+validation or an operational failure.
+
+### Local answering limits
+
+The current `config/calibration.json` holds provisional values for these
+validated settings. Changing them affects subsequent questions without
+rebuilding the index. The model revision and snapshot hashes are recorded
+separately in `config/minilm.json`.
+
+| Setting | Initial value | Meaning |
+| --- | --- | --- |
+| `top_k` | 5 | Safe ranked chunks considered before the score threshold |
+| `similarity_threshold` | 0.25 | Lowest accepted cosine similarity score |
+| `min_term_coverage` | 1.0 | Fraction of normalized question terms that evidence must cover |
+| `context_chars` | 6000 | Total character budget for instructions, question, evidence, citations, and reserved output |
+| `output_chars` | 1600 | Maximum answer length and the output space reserved in the context budget |
+
+The CLI accepts at most 2,048 question characters. MiniLM separately limits the
+encoded question to 256 WordPieces, including special tokens. Applicability
+requires at least two body terms to match when a question clause has two or more
+terms. Topics and numbers must match. Terms following condition markers such
+as `if` and `within` must occur in the evidence body.
 
 ## Answers, safety and evaluation
 
@@ -226,6 +265,19 @@ omitted chunk IDs. Do not cut chunks mid-sentence or remove policy conditions.
 abstain if usable evidence cannot fit. Validate citations/faithfulness against
 the post-packing context, not discarded chunks. Re-run the applicability gate on
 that context if packing removed evidence it relied on. Freeze these budget rules.
+
+The local implementation packs only complete matching paragraphs. It excludes
+parts of a long paragraph split by the encoder budget and records their IDs
+when they are otherwise eligible. This preserves policy qualifiers even when a
+sentence in a split paragraph appears useful on its own. Whole paragraphs fit
+for all ten supplied sources. The baseline uses character budgets for the
+question, context and output, plus the MiniLM WordPiece query limit. Space for
+the instruction template, question, citation wrappers, and output is reserved
+before packing. The literal validator requires every cited output block to
+match a complete passed paragraph after whitespace normalization.
+
+See the [local answering decisions](../presentation/retrieval-decisions.md#local-answering)
+for the reasoning and observed applicability limits.
 
 The required `reports/evaluation_report.md` will include all 16 final cases,
 configuration, recall@k, MRR, relevance, faithfulness and decision accuracy with
