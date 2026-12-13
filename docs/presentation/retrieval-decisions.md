@@ -70,3 +70,64 @@ three cited answers and three abstentions as expected. We still need systematic
 calibration and evaluation in NFISCH-45.
 
 See the [ADR](../adr/001-rag-pipeline.md#local-answering-limits) for exact limits.
+
+## Guardrails along the answer path
+
+For the presentation, show where each check runs and what happens when it fails.
+The pipeline checks the question, selects usable evidence, and validates the
+finished answer. A failed evidence check stops generation. An operational error
+has its own outcome so we can diagnose it separately.
+
+```mermaid
+flowchart TD
+    Q[Question] --> I[Check input size and index freshness]
+    I --> R[Retrieve candidate paragraphs]
+    R --> S[Remove known attack patterns]
+    S --> A[Check similarity and policy conditions]
+    A --> B[Fit whole paragraphs and recheck support]
+    B --> G[Copy evidence with source citations]
+    G --> V[Validate output size, citations, and copied text]
+    V --> Y[Return cited answer]
+    S --> N[Abstain if usable evidence is insufficient]
+    A --> N
+    B --> N
+    I --> E[Report invalid input or an operational error]
+    V --> F[Reject invalid output]
+
+    classDef checks fill:#cffafe,stroke:#0891b2,color:#164e63
+    classDef success fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef abstention fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef error fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    class I,R,S,A,B,G,V checks
+    class Y success
+    class N abstention
+    class E,F error
+```
+
+| Check | What it protects | Implementation |
+| --- | --- | --- |
+| Question size and index freshness | Keeps work bounded and detects changed corpus or model inputs | [`RAGPipeline._prepare_retrieval`](../../src/northstar_rag/pipeline.py) |
+| Known attack patterns | Excludes the supplied malicious instruction and recognizable fragments, retaining safe surrounding paragraphs | [`contains_unsafe_content`](../../src/northstar_rag/generation.py) |
+| Similarity and applicability | Requires evidence for the question's terms, topic, numbers, and conditions | [`matching_evidence`](../../src/northstar_rag/applicability.py) |
+| Evidence and output budgets | Preserves complete paragraphs and checks that the remaining evidence still supports the question | [`_prepare_evidence`](../../src/northstar_rag/pipeline.py) |
+| Citations and literal support | Rejects unknown source IDs and output text absent from its cited evidence | [`validate_answer`](../../src/northstar_rag/generation.py) |
+
+### Examples to show
+
+| Example | What to show the audience |
+| --- | --- |
+| Ask which references are needed for a duplicate charge | The full paragraph, its 30-day condition, and `[billing-refunds]` |
+| Ask whether the API limit applies per organization | An `inapplicable` abstention because the source defines a limit per API key |
+| Test retrieval containing the supplied attack and safe evidence | The filtered chunk ID in `safety_events`, plus safe evidence retained for answering |
+| Test a generator that returns an unknown citation | An `invalid_citation` result with the answer suppressed |
+
+The first two examples run through the local CLI. The latter two use controlled
+fixtures in the [answering tests](../../tests/answering/test_pipeline.py). When
+presenting them, identify which evidence came from a real index and which came
+from a test fixture. Show `status`, `reason`, and the evidence decisions from
+the trace alongside the answer.
+
+The checks have limits. Pattern matching can miss a newly worded attack, and
+lexical matching can accept the wrong meaning or reject a useful paraphrase.
+Copying and citation checks establish literal support in the selected evidence.
+The evaluation milestone will measure answer relevance and abstention decisions.

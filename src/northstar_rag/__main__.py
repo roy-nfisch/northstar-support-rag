@@ -1,4 +1,4 @@
-"""Rebuild or inspect the local index, or ask a Northstar support question."""
+"""Operate the local index, ask a support question, or serve Northstar."""
 
 import argparse
 import json
@@ -7,6 +7,11 @@ from dataclasses import asdict
 from pathlib import Path
 from time import perf_counter
 
+import uvicorn
+from pydantic import ValidationError
+
+from .api import create_app
+from .api.models import ServerSettings
 from .embedding import MiniLM
 from .index import open_index, rebuild_index
 from .ingestion import NORTHSTAR_SOURCE_IDS
@@ -61,7 +66,9 @@ def _ask(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("rebuild", "inspect", "ask"))
+    parser.add_argument(
+        "operation", choices=("rebuild", "inspect", "ask", "serve")
+    )
     parser.add_argument("question", nargs="?", help="Support question for ask")
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument(
@@ -84,6 +91,15 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--index", type=Path, default=Path("storage/index"))
     parser.add_argument(
         "--settings", type=Path, default=Path("config/calibration.json")
+    )
+    parser.add_argument(
+        "--host", default="127.0.0.1", help="Listen on this address for serve"
+    )
+    parser.add_argument(
+        "--port", type=int, default=8000, help="Listen on this port for serve"
+    )
+    parser.add_argument(
+        "--case-dir", type=Path, default=Path("data/evaluation")
     )
     return parser
 
@@ -110,6 +126,39 @@ def _run_index_command(
         parser.exit(1, f"Index operation stopped: {error}\n")
 
 
+def _serve(
+    args: argparse.Namespace,
+    corpus: Path,
+    required_sources: frozenset[str],
+    parser: argparse.ArgumentParser,
+) -> None:
+    try:
+        settings = ServerSettings(
+            host=args.host,
+            port=args.port,
+            corpus=corpus,
+            required_sources=required_sources,
+            manifest=args.manifest,
+            model_cache=args.model_cache,
+            index=args.index,
+            answer_settings=args.settings,
+            case_dir=args.case_dir,
+        )
+    except ValidationError:
+        parser.error(
+            "serve requires a port from 1 to 65535 and a host of "
+            "127.0.0.1, ::1, localhost, or 0.0.0.0"
+        )
+    uvicorn.run(
+        create_app(settings),
+        host=settings.host,
+        port=settings.port,
+        workers=1,
+        access_log=False,
+        proxy_headers=False,
+    )
+
+
 def main() -> None:
     parser = _build_parser()
     args = parser.parse_intermixed_args()
@@ -121,6 +170,8 @@ def main() -> None:
     )
     if args.operation == "ask":
         _ask(args, corpus, required_sources)
+    elif args.operation == "serve":
+        _serve(args, corpus, required_sources, parser)
     else:
         _run_index_command(args, corpus, required_sources, parser)
 

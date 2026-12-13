@@ -1,6 +1,7 @@
 """Offline CPU embeddings from the pinned MiniLM snapshot."""
 
 from hashlib import sha256
+from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +10,19 @@ from sentence_transformers import SentenceTransformer
 
 from .ingestion import TOKEN_LIMIT
 from .model_snapshot import DIMENSION, parse_manifest, verify_snapshot
+
+
+def encoder_runtime() -> dict[str, str]:
+    """Identify the installed libraries that can change encoded vectors."""
+    packages = (
+        "numpy",
+        "safetensors",
+        "sentence-transformers",
+        "tokenizers",
+        "torch",
+        "transformers",
+    )
+    return {package: version(package) for package in packages}
 
 
 class MiniLM:
@@ -44,7 +58,7 @@ class MiniLM:
             local_files_only=True,
             trust_remote_code=False,
             token=False,
-            model_kwargs={"use_safetensors": True},
+            model_kwargs={"use_safetensors": True, "use_kernels": False},
         )
         if model.max_seq_length != TOKEN_LIMIT:
             raise ValueError(

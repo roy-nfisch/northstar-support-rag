@@ -4,14 +4,14 @@ Northstar is a local-first support assistant project for the neuefische AI
 bootcamp. The goal is to answer questions from approved support articles, cite
 the evidence, and abstain when the evidence is missing or does not apply.
 
-The local CLI rebuilds and inspects a searchable index of all ten supplied
-Markdown articles, then answers or abstains with an evidence trace. It uses
-pinned MiniLM on CPU and Qdrant local mode without an OpenAI key. The API,
-web UI, and evaluation reports are planned.
+Northstar runs locally through a command-line tool, a FastAPI API, and a small
+inspection web UI. They share the same pipeline, pinned MiniLM on CPU, and local
+Qdrant index. Answers include source citations and an evidence trace. Evaluation
+reports are the next milestone. The local baseline needs no OpenAI key.
 
 ## Current project flow
 
-The CLI runs these steps locally in OpenShell. This diagram is maintained
+The CLI and server run locally in OpenShell. This diagram is maintained
 alongside changes to the implementation.
 
 ```mermaid
@@ -23,7 +23,10 @@ flowchart TD
     end
     I --> X[Inspect counts and sample metadata]
     subgraph Answer[Ask a question]
-        Q[Question] --> QE[MiniLM CPU embedding]
+        U[Inspection web UI] --> API[FastAPI]
+        API --> Q[Shared question pipeline]
+        CLI[Ask from the CLI] --> Q
+        Q --> QE[MiniLM CPU embedding]
         QE --> S[Search for matching chunks]
         S --> G[Filter unsafe text and check relevance]
         G --> P[Fit complete paragraphs within the budget]
@@ -41,6 +44,7 @@ flowchart TD
     classDef storage fill:#ede9fe,stroke:#7c3aed,color:#2e1065
     classDef answering fill:#cffafe,stroke:#0891b2,color:#164e63
     classDef settings fill:#f1f5f9,stroke:#64748b,color:#0f172a
+    classDef web fill:#e0e7ff,stroke:#4f46e5,color:#312e81
     classDef success fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef abstention fill:#fef3c7,stroke:#d97706,color:#78350f
     classDef error fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
@@ -49,6 +53,7 @@ flowchart TD
     class I storage
     class Q,QE,S,G,P,V,X answering
     class CFG settings
+    class U,API,CLI web
     class A success
     class N abstention
     class F error
@@ -56,8 +61,9 @@ flowchart TD
     style Answer fill:#ecfeff,stroke:#67e8f9,color:#164e63
 ```
 
-The planned API and web UI will call the same pipeline. See the
-[ADR](docs/adr/001-rag-pipeline.md#proposed-layout) for those module boundaries.
+The web UI submits questions through the API. Case inspection shows expected
+results separately from the answering flow. See the
+[ADR](docs/adr/001-rag-pipeline.md#proposed-layout) for the module boundaries.
 
 ## Rebuild and inspect the index
 
@@ -82,7 +88,8 @@ data lives under `storage/index/`.
 Stop other processes using the index before rebuilding. A rebuild validates the
 replacement before activating it. If validation fails, the previous index stays
 in place. Inspection detects when the index needs to be rebuilt because the
-sources or encoder settings changed.
+sources, encoder settings, or encoder package versions changed. After updating
+dependencies, stop the server and rebuild before opening an existing index.
 
 From another working directory, pass explicit paths with `--corpus`, `--manifest`,
 `--model-cache`, and `--index`. `--corpus` expects the ten shipped source IDs. Use
@@ -93,10 +100,32 @@ Read about [paragraph chunking](docs/presentation/retrieval-decisions.md#paragra
 and see the [Python search example](docs/adr/001-rag-pipeline.md#calibration-and-the-k-values)
 in the ADR.
 
+## Open the inspection UI
+
+For Docker on the Mac, follow the [container guide](docs/containers.md). It uses
+a separate deployment copy exported from OpenShell.
+
+With the index prepared and other index users stopped, start the server from the
+project root in the active OpenShell checkout for direct development use.
+
+```sh
+uv run --locked --no-sync python -m northstar_rag serve
+```
+
+The default address is `http://127.0.0.1:8000/`. The page supports typed questions,
+random examples, cited answers, evidence inspection, index metadata, and a
+separate view of expected case results. `/openapi.json` provides the API
+contract offline. The optional `/docs` Swagger page needs browser internet
+access for its documentation assets.
+
+For the host browser connection and API behavior, follow the
+[local API guide](docs/api.md). A separate
+[container guide](docs/containers.md) describes the standalone Docker option.
+
 ## Ask a support question
 
-After rebuilding the index, run this from the project root in the same
-OpenShell shell. Put the full question in quotes.
+Stop the server before using the same index from the CLI. From the project root
+in OpenShell, put the full question in quotes.
 
 ```sh
 uv run --locked --no-sync python -m northstar_rag ask \
@@ -118,9 +147,9 @@ From the project root in the prepared **OpenShell checkout**, run lint and the
 fast unit suite. `--inexact` keeps the CPU dependencies already installed there.
 
 ```sh
-uv tool run --from ruff==0.14.13 ruff check src scripts tests
+uv tool run --from ruff==0.17.7 ruff check src scripts tests
 uv run --locked --only-dev --inexact pytest -m unit \
-  --ignore=tests/retrieval/test_local_index.py
+  --ignore=tests/retrieval/test_local_index.py --ignore=tests/api
 ```
 
 For the offline CPU and Qdrant integration tests, use the staged model snapshot.
@@ -131,24 +160,28 @@ HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 \
   RAG_MODEL_CACHE="$PWD/storage/models/minilm/$revision" \
   uv run --locked --no-sync pytest -m integration \
   tests/bootstrap/test_model_cache.py tests/retrieval
+HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 \
+  RAG_MODEL_CACHE="$PWD/storage/models/minilm/$revision" \
+  uv run --locked --no-sync pytest -m 'unit or integration' tests/api
 ```
 
 The offline smoke test checks that a paraphrase finds the required evidence,
 returns a cited extract, answers a multi-source question, and abstains when a
 nearby policy does not apply. The
 [CI workflow](.github/workflows/ci.yml) runs both suites without repository
-secrets. The [Docker checks](docs/openshell.md#verification) run separately on the
-host machine and are opt-in.
+secrets. The [application image check](docs/containers.md#isolated-verification) runs in a
+separate CI job. The [bootstrap Docker checks](docs/openshell.md#verification)
+remain opt-in on the host machine.
 
 ## Repository guide
 
 | Path | Contents |
 | --- | --- |
-| [`src/northstar_rag/`](src/northstar_rag/) | Markdown ingestion, offline embeddings, local Qdrant, and cited answering |
+| [`src/northstar_rag/`](src/northstar_rag/) | Ingestion, local retrieval, answering, API contracts, and the web UI |
 | [`config/minilm.json`](config/minilm.json) | Pinned model revision and snapshot checksums |
 | [`config/calibration.json`](config/calibration.json) | Provisional local answering settings |
 | [`data/`](data/) | The approved support articles and the calibration and final question sets |
-| [`tests/`](tests/) | Bootstrap, ingestion, retrieval, and answering checks |
+| [`tests/`](tests/) | Bootstrap, retrieval, answering, API, and container checks |
 | [`docs/presentation/`](docs/presentation/) | Design decisions and retrieval examples for the presentation |
 
 See the [course brief](project-description.md) for what the final system must

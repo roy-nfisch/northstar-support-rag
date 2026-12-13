@@ -150,7 +150,7 @@ def check_cpu(directory, manifest):
         raise ValueError("Expected a CPU-only PyTorch build")
     model = SentenceTransformer(str(directory), device="cpu", local_files_only=True,
                                trust_remote_code=False, token=False,
-                               model_kwargs={"use_safetensors": True})
+                               model_kwargs={"use_safetensors": True, "use_kernels": False})
     vectors = model.encode(["A support question.", "A second support question."],
                            normalize_embeddings=True, show_progress_bar=False)
     if str(model.device) != "cpu" or vectors.shape != (2, manifest["dimension"]) or not np.isfinite(vectors).all():

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "demo-password",
+    "question": "Where can I request a password reset link?",
+    "expected_sources": ["account-password"],
+    "required_terms": ["sign-in page"],
+    "should_abstain": false
+  },
+  {
+    "id": "demo-api-organization",
+    "question": "Does the same API rate limit apply per organization?",
+    "expected_sources": [],
+    "required_terms": [],
+    "should_abstain": true
+  }
+]

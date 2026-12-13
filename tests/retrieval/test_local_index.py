@@ -59,6 +59,49 @@ def test_rebuild_keeps_counts_and_refuses_stale_inputs(small_index):
 
 
 @pytest.mark.integration
+def test_encoder_runtime_change_requires_rebuild(small_index, monkeypatch):
+    root, corpus, embedder = small_index
+    index.rebuild_index(root, corpus, embedder)
+    pointer = (root / "active").read_text()
+    changed = index.encoder_runtime() | {"torch": "a-new-encoder-version"}
+    with index.open_index(root, corpus, embedder) as opened:
+        previous_identity = opened.validate_current()
+        monkeypatch.setattr(index, "encoder_runtime", lambda: changed)
+        with pytest.raises(ValueError, match="stale"):
+            opened.validate_current()
+    with (
+        pytest.raises(ValueError, match="stale"),
+        index.open_index(root, corpus, embedder),
+    ):
+        pytest.fail("Index opened after encoder libraries changed")
+    assert (root / "active").read_text() == pointer
+    index.rebuild_index(root, corpus, embedder)
+    with index.open_index(root, corpus, embedder) as opened:
+        assert opened.validate_current() != previous_identity
+
+
+@pytest.mark.integration
+def test_index_without_encoder_runtime_requires_rebuild(small_index):
+    root, corpus, embedder = small_index
+    index.rebuild_index(root, corpus, embedder)
+    pointer = (root / "active").read_text()
+    manifest_path = root / pointer.strip() / "manifest.json"
+    metadata = json.loads(manifest_path.read_text())
+    metadata["inputs"]["index_schema"] = 1
+    metadata["inputs"].pop("encoder_runtime")
+    manifest_path.write_text(json.dumps(metadata), encoding="utf-8")
+    with (
+        pytest.raises(ValueError, match="stale"),
+        index.open_index(root, corpus, embedder),
+    ):
+        pytest.fail("Legacy index opened without encoder identity")
+    assert (root / "active").read_text() == pointer
+    index.rebuild_index(root, corpus, embedder)
+    with index.open_index(root, corpus, embedder) as opened:
+        assert opened.inspect()["chunk_count"] == 1
+
+
+@pytest.mark.integration
 def test_failed_validation_preserves_previous_index(small_index, monkeypatch):
     root, corpus, embedder = small_index
     previous = index.rebuild_index(root, corpus, embedder)
@@ -254,6 +297,7 @@ def test_real_model_retrieves_the_evidence_bearing_paragraph(tmp_path):
     summary = index.rebuild_index(
         tmp_path, CORPUS, model, required_sources=NORTHSTAR_SOURCE_IDS
     )
+    assert model._load()[0].auto_model.use_kernels is False
     assert (summary["document_count"], summary["chunk_count"]) == (10, 22)
     with index.open_index(
         tmp_path, CORPUS, model, required_sources=NORTHSTAR_SOURCE_IDS

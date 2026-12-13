@@ -1,0 +1,118 @@
+# Standalone container demo
+
+Run the application on the Mac with Docker and Docker Compose.
+OpenShell remains the development checkout. Choose one application instance to
+own an index at a time. The application container runs as UID 1000 and uses
+locked CPU dependencies with the pinned MiniLM snapshot.
+
+This project's Mac recovery checkout stays inactive. CI builds the reviewed
+application source in its own checkout.
+
+## Prepare and start
+
+First, in the active **OpenShell checkout**, stage the verified public model
+with permissions readable by the container's UID 1000. The private cache stays
+intact.
+
+```sh
+uv run --locked --no-sync python scripts/bootstrap/container-model-cache.py
+```
+
+Next, open **Mac Terminal**, outside SSH, in your Mac project directory.
+Use Bash or Zsh. Deployment copies go under the ignored `storage/deployments/`
+directory. Export the application inputs and staged public model from OpenShell.
+Keep this Terminal open for the remaining commands. Continue when the export
+prints its deployment path.
+
+```sh
+set -o pipefail
+mkdir -p storage/deployments
+rag_deploy_dir=$(mktemp -d "$PWD/storage/deployments/northstar-rag.XXXXXX")
+ssh -o ForwardAgent=no rag-workspace 'set -eu
+cd /sandbox/mle-rag-pipeline-project
+tar --exclude="__pycache__" --exclude="*.py[cod]" -czf - \
+  Dockerfile .dockerignore compose.yaml pyproject.toml uv.lock src data \
+  config/minilm.json config/calibration.json storage/container-models/minilm \
+  tests/container/smoke.py' \
+  | tar -xzpf - -C "$rag_deploy_dir" &&
+  cd "$rag_deploy_dir" &&
+  printf 'Deployment copy: %s\n' "$rag_deploy_dir"
+```
+
+This copy is for building and running the image. Make source changes in
+OpenShell, then export a fresh copy. The Mac checkout's source stays inactive.
+The host home directory, SSH agent, and Docker socket are not mounted into
+OpenShell or the application container.
+Compose uses the fixed project name `northstar-rag`, so a new deployment copy
+can reuse its index and report volumes.
+
+From that deployment directory in **Mac Terminal**:
+
+```sh
+docker compose -p northstar-rag -f compose.yaml stop app
+docker compose -p northstar-rag -f compose.yaml build app
+docker compose -p northstar-rag -f compose.yaml run --rm app python -m northstar_rag rebuild
+docker compose -p northstar-rag -f compose.yaml up -d --wait app
+```
+
+Open `http://127.0.0.1:8000/`. Compose maps the host's loopback interface to port
+8000 inside the container. The Dockerfile's health probe requests
+`http://127.0.0.1:8000/health`. Compose sets its interval to 10 seconds, allows
+60 seconds for startup, and marks the container unhealthy after three failed
+checks. `docker compose -p northstar-rag -f compose.yaml ps` shows its health state. A server
+startup opens the existing index and loads the model before accepting questions.
+
+The staged public model copy and `config/calibration.json` are mounted read-only. Source
+documents and the web UI are packaged in the image. Named volumes hold the index
+and future reports. They are separate from OpenShell's local index directory.
+The image contains the local extractive mode and needs no OpenAI key.
+
+Ordinary Docker does not provide OpenShell's credential placeholders. Keep real
+credentials outside the image and build context. The build context uses an
+allowlist of source, data, dependency files, and non-secret settings.
+
+## Stop and rebuild
+
+After updating encoder dependencies, rebuild persisted indexes with the API
+stopped. The index records encoder package versions and refuses an older stack.
+Use the same Mac deployment directory and its Compose project.
+
+```sh
+docker compose -p northstar-rag -f compose.yaml stop app
+docker compose -p northstar-rag -f compose.yaml build app
+docker compose -p northstar-rag -f compose.yaml run --rm app python -m northstar_rag rebuild
+docker compose -p northstar-rag -f compose.yaml up -d --wait app
+```
+
+To stop and remove the container and network while keeping stored state:
+
+```sh
+docker compose -p northstar-rag -f compose.yaml down
+```
+
+Index and report volumes remain available for the next start. Deleting those
+volumes is a separate cleanup decision. Keep reviewed reports before removing
+any report storage.
+
+## Isolated verification
+
+A separate CI job builds the application image and runs its smoke test as the
+default non-root user with the network disabled. The test mounts only the public
+verified model snapshot. It rebuilds an index, starts the API inside the
+container, and checks health, index inspection, a custom question, random
+selection, and case inspection over container loopback.
+
+To run the same smoke script from the Mac deployment copy, build the image and
+run it with external networking disabled. These commands need Docker only and
+do not install a Python environment on the Mac.
+
+```sh
+docker build -t northstar-rag:local .
+docker run --rm --interactive --pull=never --network=none \
+  --cap-drop=ALL --security-opt=no-new-privileges \
+  --volume "$PWD/storage/container-models/minilm:/app/storage/models/minilm:ro" \
+  northstar-rag:local python - < tests/container/smoke.py
+```
+
+The OpenShell development environment has no Docker client or socket. Image
+execution is verified on the trusted Docker host or by the isolated CI job.
