@@ -103,18 +103,45 @@ in OpenShell.
 
 Once the target is up, send a known request, then ask a question the index can
 answer and one that should abstain. Confirm the request counts, latency and
-outcome panels change. For a safe error, submit a blank question from Mac
-Terminal for the Docker app or in the VM for the native app:
+outcome panels change.
+
+To check that request data stays out of metrics, send a harmless test value in
+the URL and question. The API rejects the unexpected query parameter before
+answering. Run this from Mac Terminal for the Docker app or inside the VM for
+the native app. If you use the SSH forward from the Mac, change the port to
+`18000`.
 
 ```sh
-curl -sS -o /dev/null -w '%{http_code}\n' \
-  -H 'Content-Type: application/json' --data '{"question":""}' \
-  http://127.0.0.1:8000/questions/ask
+(
+  set -eu
+  app_url=http://127.0.0.1:8000
+  test_value="northstar-metrics-check-$(date +%s)-$$"
+
+  status=$(curl -sS -o /dev/null -w '%{http_code}' \
+    -H 'Content-Type: application/json' \
+    --data "{\"question\":\"$test_value\"}" \
+    "$app_url/questions/ask?metrics_check=$test_value")
+  if [ "$status" != 422 ]; then
+    printf 'Expected HTTP 422, got %s\n' "$status" >&2
+    exit 1
+  fi
+
+  metrics=$(curl -fsS "$app_url/metrics")
+  if printf '%s\n' "$metrics" | grep -Fq "$test_value"; then
+    printf 'Metrics check failed. The test value appeared in /metrics.\n' >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "$metrics" |
+    grep -Fq 'northstar_http_requests_total{route="/questions/ask",status="422"}'; then
+    printf 'Metrics check failed. The expected route counter is missing.\n' >&2
+    exit 1
+  fi
+  printf 'HTTP 422 was counted and the test value stayed out of /metrics.\n'
+)
 ```
 
-Use port `18000` for the forwarded OpenShell app. Expect HTTP 422 and check the
-errors panel. In Prometheus, query `northstar_http_requests_total{status="422"}`
-to check the counter directly. If a series appears for the first time, let
+In Prometheus, query `northstar_http_requests_total{status="422"}` to check the
+counter directly. If a series appears for the first time, let
 Prometheus scrape it, then repeat the request to see the increase on the
 dashboard.
 
