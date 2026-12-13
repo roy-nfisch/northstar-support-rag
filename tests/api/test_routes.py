@@ -6,7 +6,10 @@ from threading import get_ident
 from unittest.mock import Mock
 
 import pytest
+from fastapi.responses import PlainTextResponse
 from fastapi.testclient import TestClient
+from prometheus_client.parser import text_string_to_metric_families
+from starlette.background import BackgroundTask
 
 from northstar_rag.api import create_app
 from northstar_rag.api.models import IndexResponse, IndexSample, ServerSettings
@@ -308,3 +311,112 @@ def test_readiness_tracks_observed_prerequisite_failure_and_recovery(reason):
         assert client.get("/index").status_code == 200
         assert client.post("/questions/ask", json=request).status_code == 503
         assert client.get("/health").status_code == 200
+
+
+@pytest.mark.unit
+def test_metrics_observe_bounded_requests_and_rag_outcomes():
+    ask = Mock(
+        side_effect=[
+            fake_answer("private-question"),
+            Answer(AnswerStatus.ABSTAINED, AnswerTrace(), "private-reason"),
+            Answer(AnswerStatus.INVALID_CITATION, AnswerTrace(), "private-reason"),
+            Answer(AnswerStatus.OPERATIONAL_ERROR, AnswerTrace(), "private-reason"),
+            RuntimeError("private-worker-failure"),
+        ]
+    )
+    app = application(ask)
+
+    @app.get("/examples/{name}")
+    async def fail(name: str):
+        raise RuntimeError(name)
+
+    with TestClient(app) as client:
+        for code in (200, 200, 502, 503, 500):
+            response = client.post(
+                "/questions/ask", json={"question": "private-question"}
+            )
+            assert response.status_code == code
+        assert client.get("/health?private-query=yes").status_code == 200
+        assert client.get("/examples/private-parameter").status_code == 500
+        for suffix in ("one", "two"):
+            assert client.get(f"/private-path-{suffix}").status_code == 404
+            assert client.get(f"/assets/private-asset-{suffix}").status_code == 404
+        assert client.get("/questions/ask").status_code == 405
+        scrape = client.get("/metrics?private-scrape=yes")
+        assert scrape.status_code == 200
+        assert scrape.headers["content-type"].startswith("text/plain; version=0.0.4")
+        assert scrape.headers["cache-control"] == "no-store"
+        assert client.get("/metrics").text == scrape.text
+
+    samples = [
+        sample
+        for family in text_string_to_metric_families(scrape.text)
+        for sample in family.samples
+    ]
+    assert {
+        (sample.labels["route"], sample.labels["status"]): sample.value
+        for sample in samples
+        if sample.name == "northstar_http_requests_total"
+    } == {
+        ("/questions/ask", "200"): 2,
+        ("/questions/ask", "405"): 1,
+        ("/questions/ask", "500"): 1,
+        ("/questions/ask", "502"): 1,
+        ("/questions/ask", "503"): 1,
+        ("/health", "200"): 1,
+        ("/examples/{name}", "500"): 1,
+        ("/assets/{path}", "404"): 2,
+        ("unmatched", "404"): 2,
+    }
+    assert {
+        sample.labels["outcome"]: sample.value
+        for sample in samples
+        if sample.name == "northstar_rag_outcomes_total"
+    } == {
+        "answered": 1,
+        "abstained": 1,
+        "invalid_citation": 1,
+        "invalid_input": 0,
+        "operational_error": 1,
+    }
+    ask_histogram = {
+        sample.name: sample.value
+        for sample in samples
+        if sample.name.startswith("northstar_http_request_duration_seconds")
+        and sample.labels.get("route") == "/questions/ask"
+        and sample.labels["mode"] == "local_extractive"
+        and sample.labels.get("le", "+Inf") == "+Inf"
+    }
+    assert ask_histogram["northstar_http_request_duration_seconds_count"] == 6
+    assert ask_histogram["northstar_http_request_duration_seconds_bucket"] == 6
+    assert ask_histogram["northstar_http_request_duration_seconds_sum"] > 0
+    assert all(
+        private not in scrape.text
+        for private in ("private-", "config-id", MARKUP, "[policy]")
+    )
+
+    with TestClient(application(Mock())) as fresh_client:
+        fresh_scrape = fresh_client.get("/metrics").text
+    assert 'route="/questions/ask"' not in fresh_scrape
+    assert 'outcome="answered"} 0.0' in fresh_scrape
+
+
+@pytest.mark.unit
+def test_metrics_keep_completed_response_when_background_work_fails():
+    app = application(Mock())
+
+    def fail_after_response() -> None:
+        raise RuntimeError("background work failed")
+
+    @app.get("/background-example")
+    async def example():
+        return PlainTextResponse("sent", background=BackgroundTask(fail_after_response))
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        assert client.get("/background-example").text == "sent"
+        scrape = client.get("/metrics").text
+
+    assert (
+        'northstar_http_requests_total{route="/background-example",status="200"} 1.0'
+        in scrape
+    )

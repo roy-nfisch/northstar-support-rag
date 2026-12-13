@@ -21,6 +21,7 @@ from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..pipeline import Answer, AnswerStatus
+from .metrics import ApiMetrics, RequestMetrics, endpoint_templates, scrape_metrics
 from .models import (
     AnswerResponse,
     AskRequest,
@@ -302,6 +303,8 @@ async def ask_question(request: Request, response: Response) -> AnswerResponse:
         )
     payload = await _read_question(request)
     result = await _await_answer(request, payload.question)
+    metrics: ApiMetrics = request.app.state.metrics
+    metrics.observe_outcome(result.status)
     response.status_code = _ANSWER_CODES.get(result.status, 200)
     response.headers["Cache-Control"] = "no-store"
     return AnswerResponse(
@@ -363,6 +366,8 @@ def create_app(
         redoc_url=None,
         middleware=[Middleware(_SafeServerErrors)],
     )
+    metrics = ApiMetrics(settings.mode)
+    app.state.metrics = metrics
     app.state.settings = settings
     app.state.runtime = None
     app.state.choose_question = choose_question
@@ -372,4 +377,10 @@ def create_app(
     app.add_exception_handler(HTTPException, _http_error)
     app.include_router(_ROUTES)
     app.mount("/assets", StaticFiles(directory=_WEB / "assets"), name="assets")
+    app.add_api_route(
+        "/metrics", scrape_metrics, methods=["GET"], include_in_schema=False
+    )
+    app.add_middleware(
+        RequestMetrics, metrics=metrics, routes=endpoint_templates(app.routes)
+    )
     return app
