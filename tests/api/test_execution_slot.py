@@ -101,6 +101,15 @@ def test_slot_holds_after_request_ends_until_blocking_work_finishes(interrupt):
                 )
                 assert busy.status_code == 409
                 assert busy.json()["error"]["code"] == "busy"
+                async with asyncio.timeout(1):
+                    scrape = await client.get("/metrics")
+                assert scrape.status_code == 200
+                assert (
+                    "northstar_http_requests_total"
+                    '{route="/questions/ask",status="409"} 1.0' in scrape.text
+                )
+                assert 'outcome="abstained"} 0.0' in scrape.text
+                assert not release.is_set()
                 if interrupt == "cancel":
                     request.cancel()
                     with pytest.raises(asyncio.CancelledError):

@@ -33,7 +33,7 @@ cd /sandbox/mle-rag-pipeline-project
 tar --exclude="__pycache__" --exclude="*.py[cod]" -czf - \
   Dockerfile .dockerignore compose.yaml pyproject.toml uv.lock src data \
   config/minilm.json config/calibration.json storage/container-models/minilm \
-  tests/container/smoke.py' \
+  tests/container/smoke.py compose.monitoring.yaml monitoring.env.example monitoring' \
   | tar -xzpf - -C "$rag_deploy_dir" &&
   cd "$rag_deploy_dir" &&
   printf 'Deployment copy: %s\n' "$rag_deploy_dir"
@@ -45,6 +45,9 @@ The host home directory, SSH agent, and Docker socket are not mounted into
 OpenShell or the application container.
 Compose uses the fixed project name `northstar-rag`, so a new deployment copy
 can reuse its index and report volumes.
+
+The export also includes the optional [monitoring setup](monitoring.md). The
+application commands below start only the app.
 
 From that deployment directory in **Mac Terminal**:
 
@@ -84,15 +87,23 @@ docker compose -p northstar-rag -f compose.yaml run --rm app python -m northstar
 docker compose -p northstar-rag -f compose.yaml up -d --wait app
 ```
 
-To stop and remove the container and network while keeping stored state:
+To remove the app container and its network while keeping stored state, run
+this from the Mac deployment directory if you started only the app:
 
 ```sh
 docker compose -p northstar-rag -f compose.yaml down
 ```
 
-Index and report volumes remain available for the next start. Deleting those
-volumes is a separate cleanup decision. Keep reviewed reports before removing
-any report storage.
+If you also started monitoring, include the overlay so Compose removes both
+sets of containers before it removes the shared network:
+
+```sh
+docker compose -p northstar-rag --env-file ../../monitoring.env \
+  -f compose.yaml -f compose.monitoring.yaml --profile monitoring down
+```
+
+Both commands keep named volumes. See the [monitoring guide](monitoring.md)
+to stop only Prometheus and Grafana while the app keeps running.
 
 ## Isolated verification
 

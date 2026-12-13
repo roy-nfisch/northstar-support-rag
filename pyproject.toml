@@ -5,6 +5,7 @@ requires-python = ">=3.13.18,<3.14"
 dependencies = [
     "fastapi>=0.168.0",
     "numpy>=2.5.5",
+    "prometheus-client>=0.26.0",
     "pydantic>=2.14.4",
     "qdrant-client>=1.20.1",
     "sentence-transformers>=6.3.0",

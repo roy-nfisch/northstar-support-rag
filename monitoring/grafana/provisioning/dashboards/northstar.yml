@@ -1,0 +1,9 @@
+apiVersion: 1
+
+providers:
+  - name: Northstar
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/northstar-dashboards

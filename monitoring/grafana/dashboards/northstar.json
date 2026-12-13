@@ -1,0 +1,200 @@
+{
+  "uid": "northstar-runtime",
+  "title": "Northstar runtime",
+  "schemaVersion": 39,
+  "editable": false,
+  "refresh": "10s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "type": "text",
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "transparent": true,
+      "options": {
+        "mode": "markdown",
+        "content": "Request volume, latency and answer outcomes describe runtime behavior. Use the evaluation report to assess relevance and faithfulness. Provider telemetry is unavailable in local extractive mode."
+      }
+    },
+    {
+      "title": "Requests by route and status",
+      "type": "timeseries",
+      "id": 2,
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "northstar-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (route, status) (increase(northstar_http_requests_total[$__rate_interval]))",
+          "legendFormat": "{{route}} {{status}}"
+        }
+      ]
+    },
+    {
+      "title": "HTTP errors by route and status",
+      "type": "timeseries",
+      "id": 3,
+      "gridPos": {
+        "x": 12,
+        "y": 3,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "northstar-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (route, status) (increase(northstar_http_requests_total{status=~\"[45]..\"}[$__rate_interval]))",
+          "legendFormat": "{{route}} {{status}}"
+        }
+      ]
+    },
+    {
+      "title": "95th percentile server latency",
+      "type": "timeseries",
+      "id": 4,
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "northstar-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, route, mode) (rate(northstar_http_request_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "{{route}} · {{mode}}"
+        }
+      ]
+    },
+    {
+      "title": "Answer outcomes",
+      "type": "timeseries",
+      "id": 5,
+      "gridPos": {
+        "x": 12,
+        "y": 11,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "northstar-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (mode, outcome) (increase(northstar_rag_outcomes_total[$__rate_interval]))",
+          "legendFormat": "{{outcome}} · {{mode}}"
+        }
+      ]
+    },
+    {
+      "title": "Prometheus scrape status",
+      "type": "timeseries",
+      "id": 6,
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "northstar-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"northstar\"}",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "title": "Ask latency distribution (local extractive)",
+      "description": "Completed ask requests grouped by duration in seconds.",
+      "type": "heatmap",
+      "id": 7,
+      "gridPos": {
+        "x": 12,
+        "y": 19,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "northstar-prometheus"
+      },
+      "options": {
+        "calculate": false,
+        "yAxis": {
+          "unit": "s"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "heatmap",
+          "range": true,
+          "instant": false,
+          "legendFormat": "{{le}}",
+          "expr": "sum by (le) (increase(northstar_http_request_duration_seconds_bucket{route=\"/questions/ask\",mode=\"local_extractive\"}[$__rate_interval]))"
+        }
+      ]
+    }
+  ]
+}
