@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Python lint and unit tests
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.13"
+          enable-cache: false
+      - run: uv python install
+      - name: Lint Python
+        run: uv tool run --from ruff==0.14.13 ruff check src scripts tests
+      - name: Run unit tests
+        run: uv run --locked --only-dev pytest -m unit
+
+  minilm:
+    name: MiniLM CPU integration
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.13"
+          enable-cache: false
+      - run: uv python install
+      - name: Install locked CPU environment
+        run: uv sync --locked
+      - name: Import the installed package
+        run: uv run --locked --no-sync python -I -c 'import northstar_rag'
+      - name: Cache pinned MiniLM snapshot
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: storage/models/minilm
+          key: minilm-${{ hashFiles('uv.lock', 'config/minilm.json') }}
+      - name: Prepare or verify the pinned snapshot
+        run: uv run --locked --no-sync python scripts/bootstrap/model-cache.py download
+      - name: Encode with MiniLM on CPU
+        run: |
+          revision=$(uv run --locked --no-sync python -c 'import json; print(json.load(open("config/minilm.json"))["revision"])')
+          RAG_MODEL_CACHE="$PWD/storage/models/minilm/$revision" uv run --locked --no-sync pytest -m integration tests/bootstrap/test_model_cache.py

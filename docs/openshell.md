@@ -268,8 +268,8 @@ OpenShell boot and shell checks, including non-login `sh` with the explicit
 startup setting. AMD64 execution and private Git authentication remain pending.
 Host model-cache preparation, locked dependency installation, snapshot transfer
 and offline CPU encoding in OpenShell are verified. SSH access, host VS Code
-and remote Codex command execution are also verified. Final checkout handover
-remains pending approval.
+and remote Codex command execution are also verified. The active development
+checkout has been handed over to OpenShell.
 
 ## CPU dependencies and MiniLM cache
 
