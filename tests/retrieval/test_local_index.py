@@ -14,10 +14,13 @@ from northstar_rag.__main__ import main
 from northstar_rag.embedding import MiniLM
 from northstar_rag.ingestion import NORTHSTAR_SOURCE_IDS
 from northstar_rag.model_snapshot import DIMENSION, MODEL_FILES
+from northstar_rag.pipeline import AnswerStatus, RAGPipeline
+from northstar_rag.settings import AnswerSettings
 
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / "data/knowledge_base"
 MANIFEST = ROOT / "config/minilm.json"
+SETTINGS = ROOT / "config/calibration.json"
 
 
 @pytest.fixture
@@ -31,6 +34,7 @@ def small_index(tmp_path):
         revision="a" * 40,
         fingerprint="test-model",
         token_count=lambda value: len(value.split()),
+        validate_manifest=lambda: None,
         encode=lambda texts: [[1.0] + [0.0] * (DIMENSION - 1) for _ in texts],
     )
     return tmp_path / "index", corpus, embedder
@@ -70,6 +74,38 @@ def test_failed_validation_preserves_previous_index(small_index, monkeypatch):
     assert (root / "active").read_text() == pointer
     assert len(list(root.glob("build-*"))) == 1
     with index.open_index(root, corpus, embedder) as opened:
+        assert opened.inspect() == previous
+
+
+@pytest.mark.integration
+def test_manifest_change_during_rebuild_preserves_previous_index(
+    small_index, tmp_path, monkeypatch
+):
+    root, corpus, stub = small_index
+    manifest_path = tmp_path / "minilm.json"
+    original_manifest = MANIFEST.read_bytes()
+    manifest_path.write_bytes(original_manifest)
+    model = MiniLM(manifest_path, tmp_path / "models")
+    monkeypatch.setattr(model, "token_count", stub.token_count)
+    monkeypatch.setattr(model, "encode", stub.encode)
+    previous = index.rebuild_index(root, corpus, model)
+    pointer = (root / "active").read_text()
+
+    def encode_and_change_manifest(texts):
+        vectors = stub.encode(texts)
+        changed = json.loads(original_manifest)
+        changed["revision"] = "b" * 40
+        manifest_path.write_text(json.dumps(changed), encoding="utf-8")
+        return vectors
+
+    monkeypatch.setattr(model, "encode", encode_and_change_manifest)
+    with pytest.raises(ValueError, match="MiniLM manifest changed"):
+        index.rebuild_index(root, corpus, model)
+    assert (root / "active").read_text() == pointer
+    assert len(list(root.glob("build-*"))) == 1
+    assert not (root / ".active.pending").exists()
+    manifest_path.write_bytes(original_manifest)
+    with index.open_index(root, corpus, model) as opened:
         assert opened.inspect() == previous
 
 
@@ -223,10 +259,32 @@ def test_real_model_retrieves_the_evidence_bearing_paragraph(tmp_path):
         tmp_path, CORPUS, model, required_sources=NORTHSTAR_SOURCE_IDS
     ) as opened:
         assert opened.inspect() == summary
-        hits = opened.search(
+        query = (
             "The API throttled my client. "
             "How should it space out the next attempts?"
         )
+        hits = opened.search(query)
+        pipeline = RAGPipeline(opened)
+        settings = AnswerSettings.load(SETTINGS)
+        answered = pipeline.ask(query, settings)
+        assert answered.status == AnswerStatus.ANSWERED
+        assert answered.citations == ("technical-api-limits",)
+        assert "exponential backoff" in answered.answer
+        unsupported = pipeline.ask(
+            "Does the same API rate limit apply per organization?", settings
+        )
+        assert unsupported.status == AnswerStatus.ABSTAINED
+        assert unsupported.reason == "inapplicable"
+        multi_source = pipeline.ask(
+            "Where can I request a password reset link, "
+            "and how should a client receiving HTTP 429 retry?",
+            settings,
+        )
+        assert multi_source.status == AnswerStatus.ANSWERED
+        assert set(multi_source.citations) == {
+            "account-password",
+            "technical-api-limits",
+        }
     assert len(hits) == 3
     assert [hit.score for hit in hits] == sorted(
         (hit.score for hit in hits), reverse=True
@@ -238,3 +296,71 @@ def test_real_model_retrieves_the_evidence_bearing_paragraph(tmp_path):
         and "exponential backoff" in hit.chunk.text
         for hit in hits
     )
+
+
+@pytest.mark.integration
+def test_ask_rechecks_an_already_open_index_after_corpus_change(small_index):
+    root, corpus, embedder = small_index
+    settings = AnswerSettings.load(SETTINGS)
+    index.rebuild_index(root, corpus, embedder)
+    with index.open_index(root, corpus, embedder) as opened:
+        pipeline = RAGPipeline(opened)
+        assert (
+            pipeline.ask("What is the policy condition?", settings).status
+            == AnswerStatus.ANSWERED
+        )
+        (corpus / "source.md").write_text(
+            "# A title\n\nA changed policy condition.\n", encoding="utf-8"
+        )
+        result = pipeline.ask("What is the policy condition?", settings)
+        assert result.status == AnswerStatus.OPERATIONAL_ERROR
+        assert result.reason == "index_or_encoder_unavailable"
+        assert "retrieval" not in result.trace.timings_ms
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("corrupt_file", [None, "manifest", "database"])
+def test_ask_cli_prints_a_structured_result(
+    small_index, monkeypatch, capsys, corrupt_file
+):
+    root, corpus, embedder = small_index
+    index.rebuild_index(root, corpus, embedder)
+    active = root / (root / "active").read_text().strip()
+    if corrupt_file == "manifest":
+        (active / "manifest.json").write_text("[]", encoding="utf-8")
+    elif corrupt_file == "database":
+        database = active / "qdrant/collection/northstar/storage.sqlite"
+        database.write_bytes(b"not a SQLite database")
+    monkeypatch.setattr("northstar_rag.__main__.MiniLM", lambda *_: embedder)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "northstar_rag",
+            "ask",
+            "What is the policy condition?",
+            "--index",
+            str(root),
+            "--custom-corpus",
+            str(corpus),
+            "--settings",
+            str(SETTINGS),
+        ],
+    )
+    if corrupt_file:
+        with pytest.raises(SystemExit) as stopped:
+            main()
+        assert stopped.value.code == 1
+    else:
+        main()
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert "cli_total" in result["trace"]["timings_ms"]
+    if corrupt_file:
+        assert result["status"] == "operational_error"
+        assert result["reason"] == "index_unavailable"
+        assert result["answer"] is None
+        assert not captured.err
+    else:
+        assert result["status"] == "answered"
+        assert result["answer"] == "A policy condition. [source]"

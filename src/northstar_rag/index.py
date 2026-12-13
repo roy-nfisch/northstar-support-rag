@@ -8,7 +8,8 @@ import tempfile
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
+from hashlib import sha256
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
@@ -25,6 +26,7 @@ from .ingestion import (
     load_documents,
 )
 from .model_snapshot import DIMENSION
+from .retrieval import SearchHit as SearchHit
 
 COLLECTION = "northstar"
 DISTANCE = Distance.COSINE
@@ -69,17 +71,44 @@ def _inputs(documents: list[Document], embedder: MiniLM) -> dict:
     }
 
 
-@dataclass(frozen=True)
-class SearchHit:
-    chunk: Chunk
-    score: float
-
-
 class LocalIndex:
-    def __init__(self, client: QdrantClient, embedder: MiniLM, metadata: dict):
+    def __init__(
+        self,
+        client: QdrantClient,
+        embedder: MiniLM,
+        metadata: dict,
+        corpus: Path,
+        documents: list[Document],
+        required_sources: frozenset[str],
+    ):
         self._client = client
         self._embedder = embedder
         self._metadata = metadata
+        self._corpus = corpus
+        self._paragraphs = {
+            doc.document_id: doc.paragraphs for doc in documents
+        }
+        self._required_sources = required_sources
+
+    @property
+    def chunk_count(self) -> int:
+        return self._metadata["chunk_count"]
+
+    def validate_current(self) -> str:
+        self._embedder.validate_manifest()
+        documents = load_documents(
+            self._corpus, required_sources=self._required_sources
+        )
+        if self._metadata["inputs"] != _inputs(documents, self._embedder):
+            raise ValueError(
+                "Index is stale for the current inputs. Rebuild the index."
+            )
+        return sha256(
+            json.dumps(self._metadata, sort_keys=True).encode()
+        ).hexdigest()
+
+    def token_count(self, text: str) -> int:
+        return self._embedder.token_count(text)
 
     def inspect(self) -> dict:
         points, _ = self._client.scroll(
@@ -108,10 +137,14 @@ class LocalIndex:
             with_payload=True,
             with_vectors=False,
         )
-        return [
-            SearchHit(Chunk(**point.payload), point.score)
-            for point in response.points
-        ]
+        hits = []
+        for point in response.points:
+            chunk = Chunk(**point.payload)
+            paragraph = self._paragraphs[chunk.document_id][
+                chunk.paragraph - 1
+            ]
+            hits.append(SearchHit(chunk, point.score, chunk.text == paragraph))
+        return hits
 
 
 def _validate_database(client: QdrantClient, metadata: dict) -> None:
@@ -126,6 +159,52 @@ def _validate_database(client: QdrantClient, metadata: dict) -> None:
         raise ValueError(
             "Index shape or count differs from the manifest. Rebuild it."
         )
+
+
+def _write_staged_database(
+    directory: Path, chunks: list[Chunk], vectors: list[list[float]]
+) -> None:
+    with _database(directory) as client:
+        client.create_collection(
+            COLLECTION,
+            vectors_config=VectorParams(size=DIMENSION, distance=DISTANCE),
+        )
+        client.upsert(
+            COLLECTION,
+            points=[
+                PointStruct(
+                    id=str(
+                        uuid5(
+                            NAMESPACE_URL,
+                            f"northstar:{chunk.document_id}:{chunk.position}",
+                        )
+                    ),
+                    vector=vector,
+                    payload=asdict(chunk),
+                )
+                for chunk, vector in zip(chunks, vectors, strict=True)
+            ],
+        )
+
+
+def _verify_staged_database(
+    client: QdrantClient, metadata: dict, chunks: list[Chunk]
+) -> None:
+    _validate_database(client, metadata)
+    rows, next_page = client.scroll(
+        COLLECTION, limit=len(chunks), with_payload=True, with_vectors=False
+    )
+    stored = Counter(Chunk(**row.payload) for row in rows)
+    if next_page is not None or stored != Counter(chunks):
+        raise ValueError("Staged index did not preserve the source chunks")
+
+
+def _publish_staged_index(stage: Path, pending: Path, metadata: dict) -> None:
+    (stage / "manifest.json").write_text(
+        json.dumps(metadata, indent=2) + "\n", encoding="utf-8"
+    )
+    pending.write_text(stage.name + "\n", encoding="utf-8")
+    pending.replace(pending.with_name("active"))
 
 
 def rebuild_index(
@@ -151,55 +230,26 @@ def rebuild_index(
         stage = Path(tempfile.mkdtemp(prefix="build-", dir=root))
         pending = root / ".active.pending"
         try:
+            _write_staged_database(stage / "qdrant", chunks, vectors)
             with _database(stage / "qdrant") as client:
-                client.create_collection(
-                    COLLECTION,
-                    vectors_config=VectorParams(
-                        size=DIMENSION, distance=DISTANCE
-                    ),
-                )
-                client.upsert(
-                    COLLECTION,
-                    points=[
-                        PointStruct(
-                            id=str(
-                                uuid5(
-                                    NAMESPACE_URL,
-                                    f"northstar:{chunk.document_id}:{chunk.position}",
-                                )
-                            ),
-                            vector=vector,
-                            payload=asdict(chunk),
-                        )
-                        for chunk, vector in zip(chunks, vectors, strict=True)
-                    ],
-                )
-            with _database(stage / "qdrant") as client:
-                _validate_database(client, metadata)
-                rows, next_page = client.scroll(
-                    COLLECTION,
-                    limit=len(chunks),
-                    with_payload=True,
-                    with_vectors=False,
-                )
-                stored = Counter(Chunk(**row.payload) for row in rows)
-                if next_page is not None or stored != Counter(chunks):
-                    raise ValueError(
-                        "Staged index did not preserve the source chunks"
-                    )
-                summary = LocalIndex(client, embedder, metadata).inspect()
+                _verify_staged_database(client, metadata, chunks)
+                summary = LocalIndex(
+                    client,
+                    embedder,
+                    metadata,
+                    corpus,
+                    documents,
+                    required_sources,
+                ).inspect()
             current_documents = load_documents(
                 corpus, required_sources=required_sources
             )
+            embedder.validate_manifest()
             if _inputs(current_documents, embedder) != metadata["inputs"]:
                 raise ValueError(
                     "Sources changed during rebuild. Run the rebuild again."
                 )
-            (stage / "manifest.json").write_text(
-                json.dumps(metadata, indent=2) + "\n", encoding="utf-8"
-            )
-            pending.write_text(stage.name + "\n", encoding="utf-8")
-            pending.replace(root / "active")
+            _publish_staged_index(stage, pending, metadata)
         except Exception:
             pending.unlink(missing_ok=True)
             shutil.rmtree(stage)
@@ -237,4 +287,6 @@ def open_index(
             raise ValueError("Index data is missing. Rebuild the index.")
         with _database(directory / "qdrant") as client:
             _validate_database(client, metadata)
-            yield LocalIndex(client, embedder, metadata)
+            yield LocalIndex(
+                client, embedder, metadata, corpus, documents, required_sources
+            )

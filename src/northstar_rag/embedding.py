@@ -18,8 +18,18 @@ class MiniLM:
         self.fingerprint = sha256(manifest_bytes).hexdigest()
         self.revision = manifest["revision"]
         self.directory = cache_dir / self.revision
+        self._manifest_path = manifest_path
         self._manifest = manifest
         self._model = None
+
+    def validate_manifest(self) -> None:
+        if (
+            sha256(self._manifest_path.read_bytes()).hexdigest()
+            != self.fingerprint
+        ):
+            raise ValueError(
+                "The MiniLM manifest changed. Rebuild and reopen the index."
+            )
 
     def _load(self) -> SentenceTransformer:
         if self._model is not None:
