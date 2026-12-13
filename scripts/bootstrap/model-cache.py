@@ -10,81 +10,25 @@ Use a private cache directory with one writer during preparation and transfer.
 """
 
 import argparse
-import hashlib
-import json
 import os
-from pathlib import Path
-import re
+import sys
 import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MODEL_FILES = {
-    "1_Pooling/config.json", "README.md", "config.json", "config_sentence_transformers.json",
-    "model.safetensors", "modules.json", "sentence_bert_config.json", "special_tokens_map.json",
-    "tokenizer.json", "tokenizer_config.json", "vocab.txt",
-}
+# Bootstrap runs from a checkout before the Python package is installed.
+sys.path.insert(0, str(ROOT / "src"))
+from northstar_rag.model_snapshot import (  # noqa: E402
+    MODEL_FILES as MODEL_FILES,
+    load_manifest,
+    verify_snapshot as verify,
+)
+
 DOWNLOAD_HOSTS = {"huggingface.co", "us.aws.cdn.hf.co"}
-
-
-def load_manifest(path):
-    """Read the JSON manifest and return validated model/file metadata.
-
-    Require a full commit ID, the supported MiniLM file list, bounded file sizes
-    and SHA-256 hashes. Invalid metadata raises ValueError before any download.
-    File-read and JSON errors propagate to the command-line error handler.
-    """
-    data = json.loads(path.read_text())
-    if not isinstance(data, dict) or set(data) != {"model_id", "revision", "dimension", "files"}:
-        raise ValueError("Invalid model manifest fields")
-    if data["model_id"] != "sentence-transformers/all-MiniLM-L6-v2" or data["dimension"] != 384:
-        raise ValueError("Expected the MiniLM model and 384 dimensions")
-    if not isinstance(data["revision"], str) or not re.fullmatch(r"[0-9a-f]{40}", data["revision"]):
-        raise ValueError("Model revision must be a full commit ID")
-    if not isinstance(data["files"], dict) or set(data["files"]) != MODEL_FILES:
-        raise ValueError("Manifest must list exactly the supported MiniLM files")
-    for spec in data["files"].values():
-        if not isinstance(spec, dict) or set(spec) != {"size", "sha256"}:
-            raise ValueError("Each file needs size and SHA-256")
-        if type(spec["size"]) is not int or not 0 < spec["size"] <= 100_000_000:
-            raise ValueError("Invalid model file size")
-        if not isinstance(spec["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", spec["sha256"]):
-            raise ValueError("Invalid model file SHA-256")
-    return data
-
-
-def verify(directory, manifest):
-    """Return directory only when its layout and bytes match the manifest.
-
-    Inspect exact entries and reject symbolic links and special files, then check
-    sizes and hashes.
-    This function never downloads or repairs files. Drift raises ValueError and
-    unreadable files raise OSError. The caller must prevent concurrent changes.
-    """
-    if directory.is_symlink() or not directory.is_dir():
-        raise ValueError("Model cache is missing or is a link")
-    expected_root = {name.split("/", 1)[0] for name in manifest["files"]}
-    if {path.name for path in directory.iterdir()} != expected_root:
-        raise ValueError("Model cache has missing or unexpected files")
-    pooling = directory / "1_Pooling"
-    if pooling.is_symlink() or not pooling.is_dir():
-        raise ValueError("Model pooling directory is missing or is a link")
-    if {path.name for path in pooling.iterdir()} != {"config.json"}:
-        raise ValueError("Model pooling directory has unexpected contents")
-    for name, spec in manifest["files"].items():
-        path = directory / name
-        if path.is_symlink() or not path.is_file():
-            raise ValueError(f"Model cache file is missing, linked or not regular: {name}")
-        if path.stat().st_size != spec["size"]:
-            raise ValueError(f"Model cache size mismatch: {name}")
-        with path.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if digest != spec["sha256"]:
-            raise ValueError(f"Model cache checksum mismatch: {name}")
-    return directory
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

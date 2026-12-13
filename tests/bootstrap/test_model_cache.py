@@ -233,6 +233,8 @@ def test_real_model_in_non_root_container_without_network(tmp_path):
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copyfile(ROOT / name, tmp_path / name)
     shutil.copyfile(ROOT / "scripts/bootstrap/model-cache.py", tmp_path / "model-cache.py")
+    for name in ("__init__.py", "model_snapshot.py"):
+        shutil.copyfile(ROOT / "src/northstar_rag" / name, tmp_path / name)
     shutil.copyfile(ROOT / "config/minilm.json", tmp_path / "minilm.json")
     shutil.copytree(directory, tmp_path / "models" / manifest["revision"])
     subprocess.run(["docker", "build", "--file", str(ROOT / "tests/bootstrap/cpu-model.Dockerfile"),
