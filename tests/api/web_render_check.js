@@ -34,6 +34,30 @@ const hit = {
   chunk: { document_id: 'policy', position: 1, title: payload, text: payload },
   score: 0.9,
 };
+const evaluation = {
+  run_id: 'a'.repeat(32), case_set: 'final', configuration_id: 'b'.repeat(64),
+  status: 'completed', exploratory: false, selected_count: 1,
+  metrics: {
+    recall_at_k: { value: null, numerator: 0, denominator: 0 },
+    mrr_at_k: { value: null, numerator: 0, denominator: 0 },
+    relevance: { value: null, numerator: 0, denominator: 0 },
+    faithfulness: { value: 1, numerator: 1, denominator: 1 },
+    faithfulness_coverage: { value: 1, numerator: 1, denominator: 1 },
+    decision_accuracy: { value: 1, numerator: 1, denominator: 1 },
+  },
+  cases: [{
+    expected: { id: 'final01', question: payload, expected_sources: ['policy'],
+      required_terms: [payload], should_abstain: false },
+    actual: { status: 'answered', answer: payload, reason: null, citations: ['policy'],
+      trace: { ranked_safe: [hit] } },
+  }],
+  report_markdown: payload,
+};
+const timedOutRun = {
+  ...evaluation, run_id: 'c'.repeat(32), status: 'incomplete', cases: [],
+};
+const timedOutPath = `/evaluations/${timedOutRun.run_id}`;
+let evaluationTimesOut = false;
 const responses = {
   '/health': { status: 'ready' },
   '/questions/random?set=calibration': { id: 'cal01', question: payload },
@@ -51,6 +75,9 @@ const responses = {
       required_terms: [payload], should_abstain: false,
     }],
   },
+  '/evaluations': evaluation,
+  [`/evaluations/${evaluation.run_id}`]: evaluation,
+  [timedOutPath]: timedOutRun,
 };
 globalThis.fetch = async (url, options) => {
   assert.ok(url in responses, `Unexpected request ${url}`);
@@ -59,6 +86,15 @@ globalThis.fetch = async (url, options) => {
     return { ok: false, json: async () => ({
       error: { code: 'busy', message: 'The local worker is busy.' },
     }) };
+  }
+  if (url === '/evaluations' && evaluationTimesOut) {
+    return {
+      ok: false,
+      headers: new Headers({ Location: timedOutPath }),
+      json: async () => ({
+        error: { code: 'evaluation_timeout', message: 'The local worker took too long.' },
+      }),
+    };
   }
   return { ok: true, json: async () => responses[url] };
 };
@@ -97,6 +133,32 @@ async function check() {
   assert.equal(calls.at(-1).url, '/evaluation/cases?set=final');
   const expected = get('case-list').children[0].children[1];
   assert.equal(expected.children.at(-1).textContent, `Required terms · ${payload}`);
+  get('evaluation-set').value = 'final';
+  get('evaluation-set').events.change();
+  assert.ok(get('frozen-id').required);
+  get('frozen-id').value = evaluation.configuration_id;
+  await get('evaluation-form').events.submit({ preventDefault() {} });
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body), {
+    case_set: 'final', configuration_id: evaluation.configuration_id,
+  });
+  const [evaluationCase] = get('evaluation-cases').children;
+  assert.equal(evaluationCase.children[1].children.at(-1).textContent,
+    `Required terms · ${payload}`);
+  assert.equal(evaluationCase.children[2].children[2].textContent, payload);
+  assert.equal(get('evaluation-report-text').textContent, payload);
+  assert.equal(get('evaluation-scores').children.at(-1).children.at(-1).textContent,
+    '100.0% (n=1)');
+  assert.equal(get('evaluation-scores').children[0].children.at(-1).textContent,
+    'N/A (n=0)');
+  await get('saved-run-form').events.submit({ preventDefault() {} });
+  assert.equal(calls.at(-1).url, `/evaluations/${evaluation.run_id}`);
+  evaluationTimesOut = true;
+  await get('evaluation-form').events.submit({ preventDefault() {} });
+  assert.equal(get('saved-run-id').value, timedOutRun.run_id);
+  assert.match(get('evaluation-message').textContent, /Load run/);
+  await get('saved-run-form').events.submit({ preventDefault() {} });
+  assert.equal(calls.at(-1).url, timedOutPath);
+  assert.equal(get('evaluation-status').textContent, 'incomplete');
 }
 
 check().catch((error) => {

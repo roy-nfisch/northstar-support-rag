@@ -179,13 +179,19 @@ textarea::placeholder {
   margin-top: 0;
   justify-content: start;
 }
-select, .primary, .secondary {
+select, input, .primary, .secondary {
   min-height: 40px;
   padding: 7px 12px;
   border: 1px solid #cbd9dc;
   border-radius: 8px;
   background: white;
   color: var(--ink);
+}
+input { max-width: 100%; }
+#saved-run-form { margin-top: 16px; }
+.evaluation-report {
+  font-size: 13px;
+  line-height: 1.5;
 }
 .primary {
   min-width: 94px;
@@ -330,6 +336,9 @@ dd {
 .case-row:first-child {
   margin-top: 16px;
 }
+.evaluation-case {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
+}
 .case-row h3 {
   font-size: 16px;
   margin-top: 3px;
@@ -376,7 +385,7 @@ dd {
   main {
     padding-top: 27px;
   }
-  .ask-grid, .case-row {
+  .ask-grid, .case-row, .evaluation-case {
     grid-template-columns: 1fr;
   }
   .card {
