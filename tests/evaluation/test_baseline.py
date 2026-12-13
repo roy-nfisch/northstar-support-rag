@@ -251,6 +251,8 @@ def test_api_serves_durable_results_and_validates_selection(tmp_path):
         response = client.post("/evaluations", json=DRAFT.model_dump())
         assert response.status_code == 200
         assert client.get(response.headers["location"]).json() == response.json()
+        trace = response.json()["cases"][0]["actual"]["trace"]
+        assert "openai" not in trace["configuration"]
         assert client.get("/evaluations/" + "f" * 32).status_code == 404
         for invalid in (
             {"case_set": "final", "configuration_id": "draft"},

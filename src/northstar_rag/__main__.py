@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 from threading import Event
 from time import perf_counter
@@ -13,7 +14,6 @@ from pydantic import ValidationError
 
 from .api import create_app
 from .api.models import ServerSettings
-from .embedding import MiniLM
 from .evaluation import Evaluator
 from .evaluation.models import EvaluationRequest
 from .index import open_index, rebuild_index
@@ -22,10 +22,10 @@ from .pipeline import (
     Answer,
     AnswerStatus,
     AnswerTrace,
-    RAGPipeline,
     question_text,
 )
-from .settings import AnswerSettings
+from .pipeline_factory import create_embedder, create_pipeline, prepare_openai_ask
+from .settings import AnswerSettings, OpenAISettings
 
 _LOG = logging.getLogger(__name__)
 
@@ -45,12 +45,12 @@ def _ask(
         try:
             settings = AnswerSettings.load(args.settings)
             stage = "index_unavailable"
-            model = MiniLM(args.manifest, args.model_cache)
+            model = create_embedder(args.manifest, args.model_cache)
             with open_index(
                 args.index, corpus, model, required_sources=sources
             ) as index:
                 stage = "answering_failed"
-                result = RAGPipeline(index).ask(args.question, settings)
+                result = create_pipeline(index).ask(args.question, settings)
         except Exception as error:
             _LOG.debug("Local ask failed (%s)", type(error).__name__)
             result = Answer(
@@ -94,7 +94,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--index", type=Path, default=Path("storage/index"))
     parser.add_argument(
-        "--settings", type=Path, default=Path("config/calibration.json")
+        "--settings", type=Path, help="Local extractive settings JSON"
+    )
+    parser.add_argument(
+        "--live-config",
+        type=Path,
+        help="OpenAI comparison settings for freeze or evaluate",
+    )
+    parser.add_argument(
+        "--question-id", help="Run one approved live calibration case"
     )
     parser.add_argument(
         "--host", default="127.0.0.1", help="Listen on this address for serve"
@@ -123,7 +131,8 @@ def _run_index_command(
     parser: argparse.ArgumentParser,
 ) -> None:
     try:
-        model = MiniLM(args.manifest, args.model_cache)
+        live = OpenAISettings.load(args.live_config) if args.live_config else None
+        model = create_embedder(args.manifest, args.model_cache)
         if args.operation == "rebuild":
             summary = rebuild_index(
                 args.index, corpus, model, required_sources=required_sources
@@ -133,14 +142,25 @@ def _run_index_command(
                 args.index, corpus, model, required_sources=required_sources
             ) as index:
                 if args.operation in ("freeze", "evaluate"):
+                    frozen_dir = args.frozen_dir
+                    run_dir = args.run_dir
+                    prepare_live_ask = None
+                    if live is not None:
+                        frozen_dir = frozen_dir / "openai"
+                        run_dir = run_dir / "openai"
+
+                        prepare_live_ask = partial(prepare_openai_ask, index, live)
+
                     evaluator = Evaluator(
-                        RAGPipeline(index).ask,
+                        create_pipeline(index).ask,
                         index.evaluation_identity,
                         settings_path=args.settings,
-                        frozen_dir=args.frozen_dir,
-                        run_dir=args.run_dir,
+                        frozen_dir=frozen_dir,
+                        run_dir=run_dir,
                         case_dir=args.case_dir,
                         timeout_seconds=120,
+                        openai=live,
+                        prepare_live_ask=prepare_live_ask,
                     )
                     if args.operation == "freeze":
                         print(json.dumps({"configuration_id": evaluator.freeze()}))
@@ -148,7 +168,9 @@ def _run_index_command(
                         selection = EvaluationRequest(
                             case_set=args.set, configuration_id=args.configuration_id
                         )
-                        run = evaluator.run(selection, Event())
+                        run = evaluator.run(
+                            selection, Event(), question_id=args.question_id
+                        )
                         print(run.model_dump_json(indent=2))
                         if run.status != "completed":
                             raise SystemExit(1)
@@ -199,6 +221,18 @@ def main() -> None:
     args = parser.parse_intermixed_args()
     if args.operation != "ask" and args.question is not None:
         parser.error("a question is only used with ask")
+    if args.live_config is not None:
+        if args.operation not in ("freeze", "evaluate"):
+            parser.error("--live-config requires freeze or evaluate")
+        if args.settings is not None:
+            parser.error("--live-config uses the fixed baseline retrieval settings")
+    if args.question_id is not None and (
+        args.live_config is None
+        or args.operation != "evaluate"
+        or args.set != "calibration"
+    ):
+        parser.error("--question-id requires a live calibration evaluation")
+    args.settings = args.settings or Path("config/calibration.json")
     corpus = args.custom_corpus or args.corpus
     required_sources = (
         frozenset() if args.custom_corpus else NORTHSTAR_SOURCE_IDS

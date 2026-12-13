@@ -7,11 +7,11 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from threading import Event
 
-from ..embedding import MiniLM
 from ..evaluation import Evaluator
 from ..generation import contains_unsafe_content
 from ..index import open_index
-from ..pipeline import Answer, AnswerStatus, AnswerTrace, RAGPipeline
+from ..pipeline import Answer, AnswerStatus, AnswerTrace
+from ..pipeline_factory import create_embedder, create_pipeline
 from ..settings import AnswerSettings
 from .models import IndexResponse, ServerSettings
 
@@ -89,7 +89,7 @@ class LocalRuntime:
 @contextmanager
 def open_runtime(settings: ServerSettings) -> Iterator[LocalRuntime]:
     AnswerSettings.load(settings.answer_settings)
-    model = MiniLM(settings.manifest, settings.model_cache)
+    model = create_embedder(settings.manifest, settings.model_cache)
     with open_index(
         settings.index,
         settings.corpus,
@@ -103,7 +103,7 @@ def open_runtime(settings: ServerSettings) -> Iterator[LocalRuntime]:
             f"{summary.sample.title}\n{summary.sample.text}"
         ):
             summary.sample = None
-        pipeline = RAGPipeline(index)
+        pipeline = create_pipeline(index)
 
         def ask(question: str) -> Answer:
             try:

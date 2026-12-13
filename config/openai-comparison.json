@@ -1,0 +1,9 @@
+{
+  "model": "gpt-5.4-mini",
+  "max_completion_tokens": 1024,
+  "timeout_seconds": 30,
+  "max_requests": 16,
+  "budget_microusd": 300000,
+  "input_microusd_per_million_tokens": 750000,
+  "output_microusd_per_million_tokens": 4500000
+}
