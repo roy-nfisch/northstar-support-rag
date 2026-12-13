@@ -136,3 +136,28 @@ and recover:
 
 If showing timeout recovery, use a test run so the audience can also open the
 original baseline. See the [saved-run workflow](../evaluation.md#open-a-saved-run).
+
+## Retrieval versus full context
+
+Put this table on the slide. Both runs used GPT‑5.4 mini and the same 16 final
+questions.
+
+| Final evaluation | OpenAI with retrieval | OpenAI with full context |
+|---|---:|---:|
+| Supported questions answered | 3/13 | **10/13** |
+| Unsupported questions correctly abstained on | 3/3 | 3/3 |
+| Answers supported by their citations | 3/3 | 10/10 |
+| Provider calls | 3 | 16 |
+
+- Explain the extra calls. Retrieval asked OpenAI only after the local evidence
+  checks passed. Full context sent every question with safe evidence from all ten
+  documents, even when the model eventually abstained.
+- Show q05. MiniLM ranked the paragraph with the 20-minute password reset
+  expiry first. The applicability check dropped it before generation. The
+  same pattern held for all ten missed supported questions.
+- Close with the trade-off. Full context recovered seven answers with 13 extra
+  final calls. To isolate the effect of the applicability check on generated
+  answers, keep retrieval fixed and vary that check alone.
+
+See the [full-context report](../../reports/full-context-comparison.md) for the
+per-question trace audit, request totals and citation review.
