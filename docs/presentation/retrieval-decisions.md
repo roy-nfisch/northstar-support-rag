@@ -137,6 +137,18 @@ and recover:
 If showing timeout recovery, use a test run so the audience can also open the
 original baseline. See the [saved-run workflow](../evaluation.md#open-a-saved-run).
 
+## From local MiniLM to OpenAI
+
+![Correct decisions out of 16. MiniLM baseline 6, MiniLM with targeted wording 7, OpenAI with MiniLM retrieval 6, and OpenAI with full context 13. All four correctly abstained on three unsupported questions.](minilm-to-openai.svg)
+
+Use the [slide-ready chart](minilm-to-openai.svg) to show what changed at each
+step. The two local runs used the same MiniLM rankings. Targeted wording let
+the HTTP 429 paragraph through and took the score from 6/16 to 7/16.
+The OpenAI retrieval run used the original wording check. Full context gave
+GPT‑5.4 mini the safe paragraphs from all ten documents and skipped the local
+applicability check. See the [baseline report](../../reports/evaluation_report.md)
+and [full-context comparison](../../reports/full-context-comparison.md).
+
 ## Retrieval versus full context
 
 Put this table on the slide. Both runs used GPT‑5.4 mini and the same 16 final
