@@ -89,6 +89,105 @@ def test_unrelated_or_unsupported_conditions_do_not_call_generator(question):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("question", "expected_status"),
+    [
+        (
+            "After receiving an HTTP status 429 response, should clients retry using backoff?",
+            AnswerStatus.ANSWERED,
+        ),
+        (
+            "After receiving 429, should clients retry using backoff?",
+            AnswerStatus.ANSWERED,
+        ),
+        (
+            "After receiving an HTTP status 503 response, should clients retry using backoff?",
+            AnswerStatus.ABSTAINED,
+        ),
+        (
+            "Before receiving 429, should clients retry using backoff?",
+            AnswerStatus.ABSTAINED,
+        ),
+    ],
+)
+def test_retry_wording_keeps_the_exact_status_and_trigger(question, expected_status):
+    stored = hit("api", API_TEXT, title="HTTP status 429 and 503")
+    result = RAGPipeline(retriever([stored])).ask(question, SETTINGS)
+
+    assert result.status == expected_status
+    if expected_status == AnswerStatus.ANSWERED:
+        assert result.trace.passed_evidence == (stored,)
+    else:
+        assert result.reason == "inapplicable"
+        assert not result.trace.passed_evidence
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("code", "policy_text"),
+    [
+        (429, "Before receiving `429`, clients should retry using backoff."),
+        (429, "Before they receive 429, clients should retry using backoff."),
+        (429, "Clients receiving 429 should not retry using backoff."),
+        (
+            503,
+            "Clients receiving 429 should retry using backoff. Report status 503 to support.",
+        ),
+        (
+            503,
+            "Clients receiving 429 should retry using backoff. Clients receiving 503 should report it.",
+        ),
+        (
+            503,
+            "Clients receiving 503 must report it, while clients with 429 should retry using backoff.",
+        ),
+    ],
+)
+def test_retry_trigger_requires_the_matching_action_and_status_in_scope(code, policy_text):
+    stored = hit("api", policy_text)
+    result = RAGPipeline(retriever([stored])).ask(
+        f"After receiving {code}, should clients retry using backoff?", SETTINGS
+    )
+
+    assert result.reason == "inapplicable"
+    assert not result.trace.passed_evidence
+
+
+@pytest.mark.unit
+def test_unscoped_http_status_does_not_borrow_another_codes_action():
+    stored = hit(
+        "api",
+        "Clients receiving 429 should retry using backoff. Report status 503 to support.",
+    )
+    result = RAGPipeline(retriever([stored])).ask(
+        "Should clients receiving an HTTP 503 response retry using backoff?", SETTINGS
+    )
+
+    assert result.reason == "inapplicable"
+    assert not result.trace.passed_evidence
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("question", "policy_text"),
+    [
+        ("Can a password reset URL be used only once?", PASSWORD_TEXT),
+        (
+            "During a confirmed platform outage, does support post updates every half hour?",
+            "During a confirmed platform outage, support posts updates "
+            "at least every 30 minutes until resolution.",
+        ),
+    ],
+)
+def test_equivalent_wording_passes_with_full_coverage(question, policy_text):
+    stored = hit("policy", policy_text)
+    result = RAGPipeline(retriever([stored])).ask(question, SETTINGS)
+
+    assert result.status == AnswerStatus.ANSWERED
+    assert result.trace.passed_evidence == (stored,)
+
+
+@pytest.mark.unit
 def test_multi_source_question_requires_evidence_for_each_clause():
     account = hit("account", PASSWORD_TEXT)
     api = hit("api", API_TEXT)

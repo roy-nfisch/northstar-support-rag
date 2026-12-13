@@ -169,12 +169,24 @@ _ALIASES = {
     )
     for word in words.split()
 }
+_STATUS_CODE = r"(?:an?\s+)?(?:http\s+(?:status\s+)?)?([1-5]\d{2})(?:\s+response)?"
+_AFTER_STATUS_RECEIPT = re.compile(
+    rf"\bafter\s+receiving\s+{_STATUS_CODE}\b(?=\s*(?:[,.;?!:]|$))"
+)
+_STATUS_RECEIPT = re.compile(rf"\breceiv(?:e[sd]?|ing)\s+{_STATUS_CODE}\b")
+_STATUS_LIKE_NUMBER = re.compile(r"\b[1-5]\d{2}\b")
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|;|\n\s*\n")
+_EXCLUDED_STATUS_SCOPE = re.compile(
+    r"\b(?:before|without|unless|until|except|no|not|never)\b|n['’]t\b"
+)
 _PHRASES = tuple(
     (re.compile(rf"\b{pattern}\b"), replacement)
     for pattern, replacement in (
         (r"multi[\s-]+factor\s+authentication", "authentication"),
         (r"rate[\s-]+limit(?:s|ing|ed)?", "throttle"),
         (r"http\s+(?:status\s+)?(?=\d)", ""),
+        (r"half(?:\s+an)?[\s-]+hour", "30 minutes"),
+        (r"password[\s-]+reset\s+urls?", "password reset link"),
         (r"how\s+often", ""),
         (r"space\s+out", "wait"),
         (r"next\s+attempts?", "retry"),
@@ -184,14 +196,30 @@ _PHRASES = tuple(
 )
 
 
+def _normalized_text(text: str) -> str:
+    return unicodedata.normalize("NFKC", text).casefold().replace("`", " ")
+
+
 def _words(text: str) -> tuple[str, ...]:
-    text = unicodedata.normalize("NFKC", text).casefold()
+    text = _AFTER_STATUS_RECEIPT.sub(r"receive \1", _normalized_text(text))
     for pattern, replacement in _PHRASES:
         text = pattern.sub(replacement, text)
     return tuple(
         _ALIASES.get(word, word)
         for word in _WORD.findall(text)
         if word not in _STOP_WORDS
+    )
+
+
+def _status_evidence(text: str, codes: set[str]) -> tuple[set[str], ...]:
+    # Require the exact receipt and action in the same sentence. A status
+    # mentioned elsewhere cannot borrow the action for a different code.
+    return tuple(
+        set(_words(sentence))
+        for sentence in _SENTENCE.split(_normalized_text(text))
+        if not _EXCLUDED_STATUS_SCOPE.search(sentence)
+        and set(_STATUS_RECEIPT.findall(sentence)) == codes
+        and set(_STATUS_LIKE_NUMBER.findall(sentence)) == codes
     )
 
 
@@ -211,21 +239,29 @@ def matching_evidence(
         required = {word for word in words if word.isdecimal()} | (
             words & _TOPICS
         )
-        condition = {
-            word
-            for phrase in _CONDITION.findall(clause.casefold())
-            for word in _words(phrase)
-        }
+        normalized_clause = _normalized_text(clause)
+        status_codes = set(_AFTER_STATUS_RECEIPT.findall(normalized_clause))
+        conditions = _CONDITION.findall(normalized_clause)
+        if status_codes:
+            conditions = [_STATUS_RECEIPT.sub(r"receive \1", phrase) for phrase in conditions]
+        condition = {word for phrase in conditions for word in _words(phrase)}
         matches = set()
         for position, (body, title) in enumerate(evidence):
-            covered = body | title
-            if (
-                len(words & body) >= min(2, len(words))
-                and required <= covered
-                and condition <= body
-                and len(words & covered) / len(words) >= min_coverage
-            ):
-                matches.add(position)
+            scopes = (
+                _status_evidence(hits[position].chunk.text, status_codes)
+                if status_codes
+                else (body,)
+            )
+            for scope in scopes:
+                covered = scope if status_codes else scope | title
+                if (
+                    len(words & scope) >= min(2, len(words))
+                    and required <= covered
+                    and condition <= scope
+                    and len(words & covered) / len(words) >= min_coverage
+                ):
+                    matches.add(position)
+                    break
         if not matches:
             return ()
         selected.update(matches)

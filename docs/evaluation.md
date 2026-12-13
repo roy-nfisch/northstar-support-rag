@@ -33,8 +33,9 @@ for the calibration results.
 
 ## Run the final set
 
-The reviewed baseline snapshot ships with the project. With the server
-still stopped, use its ID if the open index matches the recorded identity.
+To replay the reviewed baseline, use the baseline checkout at `5b59fb1`
+with its matching index. Keep the local server stopped before running the
+evaluation.
 
 ```sh
 rag_frozen_id='000921f54dd12e42785404bcf154fae1f2df852d76a37e35eb84cf2d85a2fd79'
@@ -42,10 +43,10 @@ uv run --offline --locked --no-sync python -m northstar_rag evaluate \
   --set final --configuration-id "$rag_frozen_id"
 ```
 
-If the index does not match the reviewed snapshot, the evaluator refuses
-that ID. Verify the corpus, model, and dependency versions. For an
-intentionally different index, freeze the current configuration and use
-its ID for a separate run. Cite the published report for the original baseline.
+The evaluator checks the index, configuration, and answering source against
+the snapshot. To compare an updated pipeline, keep the same index and
+settings, freeze the updated configuration, and run the same final set with
+its new ID. Cite the published report for the original baseline.
 
 ## Open a saved run
 

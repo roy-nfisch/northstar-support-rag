@@ -101,7 +101,7 @@ class Configuration:
     settings: AnswerSettings
     index_fingerprint: str
     mode: str = BASELINE_MODE
-    applicability_version: int = 1
+    applicability_version: int = 2
     safety_version: int = 1
     packing_version: int = 1
     template_version: int = 1

@@ -14,7 +14,7 @@ from northstar_rag.openai_generation import OpenAIGenerator
 from northstar_rag.pipeline import Answer, AnswerStatus, AnswerTrace
 from northstar_rag.pipeline_factory import prepare_openai_ask
 from northstar_rag.retrieval import SearchHit
-from northstar_rag.settings import LIVE_MODE, OpenAISettings
+from northstar_rag.settings import LIVE_MODE, Configuration, OpenAISettings
 
 pytestmark = pytest.mark.unit
 
@@ -41,7 +41,7 @@ def evaluator(
         Mock(side_effect=AssertionError("unexpected baseline ask")),
         index_identity,
         settings_path=Path("config/calibration.json"),
-        frozen_dir=FROZEN if live is None else tmp_path / "frozen" / "openai",
+        frozen_dir=tmp_path / "frozen" / ("openai" if live else "local"),
         run_dir=tmp_path / "runs" / "openai" if live else tmp_path / "runs",
         case_dir=cases,
         timeout_seconds=4,
@@ -54,7 +54,17 @@ def test_published_baseline_keeps_its_identity_and_checks_index_contents(tmp_pat
     service = evaluator(tmp_path)
     final = EvaluationRequest(case_set="final", configuration_id=BASELINE_ID)
     assert snapshot_id(BASELINE) == BASELINE_ID
-    assert service._select(final) == BASELINE
+    service.frozen_dir.mkdir(parents=True)
+    (service.frozen_dir / f"{BASELINE_ID}.json").write_bytes(
+        (FROZEN / f"{BASELINE_ID}.json").read_bytes()
+    )
+    with pytest.raises(ConfigurationError, match="active pipeline"):
+        service._select(final)
+
+    candidate_id = service.freeze()
+    assert candidate_id != BASELINE_ID
+    final = EvaluationRequest(case_set="final", configuration_id=candidate_id)
+    assert service._select(final).index_contents_sha256 == BASELINE.index_contents_sha256
     fingerprint, index, _ = identity()
     service.index_identity = lambda: (fingerprint, index, "f" * 64)
     with pytest.raises(ConfigurationError, match="active pipeline"):
@@ -132,8 +142,8 @@ def test_live_freeze_is_separate_and_final_comparison_is_exploratory(tmp_path):
         generator = OpenAIGenerator(LIVE, Mock(), stop, deadline)
 
         def ask(_question, settings):
-            configuration = replace(
-                BASELINE.configuration, settings=settings, mode=LIVE_MODE, openai=LIVE
+            configuration = Configuration(
+                settings, BASELINE.configuration.index_fingerprint, mode=LIVE_MODE, openai=LIVE
             )
             trace = AnswerTrace(
                 configuration=configuration,
@@ -249,7 +259,12 @@ def test_failed_live_evaluation_stops_and_manual_rerun_gets_a_new_id(tmp_path):
     failed_ask.assert_called_once()
     prepare.assert_called_once()
 
-    configuration = replace(BASELINE.configuration, mode=LIVE_MODE, openai=LIVE)
+    configuration = Configuration(
+        BASELINE.configuration.settings,
+        BASELINE.configuration.index_fingerprint,
+        mode=LIVE_MODE,
+        openai=LIVE,
+    )
     trace = AnswerTrace(
         configuration=configuration,
         configuration_id=configuration.configuration_id,
