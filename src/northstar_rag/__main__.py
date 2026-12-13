@@ -5,6 +5,7 @@ import json
 import logging
 from dataclasses import asdict
 from pathlib import Path
+from threading import Event
 from time import perf_counter
 
 import uvicorn
@@ -13,6 +14,8 @@ from pydantic import ValidationError
 from .api import create_app
 from .api.models import ServerSettings
 from .embedding import MiniLM
+from .evaluation import Evaluator
+from .evaluation.models import EvaluationRequest
 from .index import open_index, rebuild_index
 from .ingestion import NORTHSTAR_SOURCE_IDS
 from .pipeline import (
@@ -67,7 +70,8 @@ def _ask(
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "operation", choices=("rebuild", "inspect", "ask", "serve")
+        "operation",
+        choices=("rebuild", "inspect", "ask", "serve", "freeze", "evaluate"),
     )
     parser.add_argument("question", nargs="?", help="Support question for ask")
     inputs = parser.add_mutually_exclusive_group()
@@ -101,6 +105,14 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--case-dir", type=Path, default=Path("data/evaluation")
     )
+    parser.add_argument("--frozen-dir", type=Path, default=Path("config/frozen"))
+    parser.add_argument(
+        "--run-dir", type=Path, default=Path("storage/reports/evaluations")
+    )
+    parser.add_argument(
+        "--set", choices=("calibration", "final"), default="calibration"
+    )
+    parser.add_argument("--configuration-id", default="draft")
     return parser
 
 
@@ -120,6 +132,27 @@ def _run_index_command(
             with open_index(
                 args.index, corpus, model, required_sources=required_sources
             ) as index:
+                if args.operation in ("freeze", "evaluate"):
+                    evaluator = Evaluator(
+                        RAGPipeline(index).ask,
+                        index.evaluation_identity,
+                        settings_path=args.settings,
+                        frozen_dir=args.frozen_dir,
+                        run_dir=args.run_dir,
+                        case_dir=args.case_dir,
+                        timeout_seconds=120,
+                    )
+                    if args.operation == "freeze":
+                        print(json.dumps({"configuration_id": evaluator.freeze()}))
+                    else:
+                        selection = EvaluationRequest(
+                            case_set=args.set, configuration_id=args.configuration_id
+                        )
+                        run = evaluator.run(selection, Event())
+                        print(run.model_dump_json(indent=2))
+                        if run.status != "completed":
+                            raise SystemExit(1)
+                    return
                 summary = index.inspect()
         print(json.dumps(summary, indent=2, ensure_ascii=False))
     except (OSError, ValueError, RuntimeError, KeyError) as error:
@@ -143,6 +176,8 @@ def _serve(
             index=args.index,
             answer_settings=args.settings,
             case_dir=args.case_dir,
+            frozen_dir=args.frozen_dir,
+            run_dir=args.run_dir,
         )
     except ValidationError:
         parser.error(

@@ -7,20 +7,24 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, ExitStack, asynccontextmanager
 from pathlib import Path
+from threading import Event
 from time import perf_counter
 from typing import Annotated, cast
+from uuid import uuid4
 
 from fastapi import APIRouter, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError, ResponseValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from ..pipeline import Answer, AnswerStatus
+from ..evaluation import ConfigurationError, load_run
+from ..evaluation.models import EvaluationRequest, EvaluationRun, RunId
+from ..pipeline import AnswerStatus
 from .metrics import ApiMetrics, RequestMetrics, endpoint_templates, scrape_metrics
 from .models import (
     AnswerResponse,
@@ -59,6 +63,7 @@ class ApiError(Exception):
         super().__init__(code)
         self.status = status
         self.detail = ErrorDetail(code=code, message=message)
+        self.headers = {"Cache-Control": "no-store"}
 
 
 def _error_response(error: ApiError) -> JSONResponse:
@@ -66,7 +71,7 @@ def _error_response(error: ApiError) -> JSONResponse:
     return JSONResponse(
         body.model_dump(mode="json"),
         status_code=error.status,
-        headers={"Cache-Control": "no-store"},
+        headers=error.headers,
     )
 
 
@@ -153,7 +158,7 @@ def _load_cases(case_dir: Path, case_set: str) -> tuple[EvaluationCase, ...]:
     return tuple(cases)
 
 
-async def _read_question(request: Request) -> AskRequest:
+async def _read_body[T: BaseModel](request: Request, model: type[T]) -> T:
     content_type = request.headers.get("content-type", "").split(";", 1)[0]
     if content_type.strip().lower() != "application/json":
         raise ApiError(415, "expected_json", "Send a JSON request body.")
@@ -166,12 +171,12 @@ async def _read_question(request: Request) -> AskRequest:
     except ClientDisconnect:
         raise ApiError(499, "client_disconnected", "Client disconnected.") from None
     try:
-        return AskRequest.model_validate_json(body)
+        return model.model_validate_json(body)
     except ValidationError:
         raise ApiError(
             422,
             "invalid_request",
-            "Send a nonblank question within the length limit.",
+            "Invalid request body.",
         ) from None
 
 
@@ -180,28 +185,36 @@ async def _wait_for_disconnect(request: Request) -> None:
         pass
 
 
-async def _await_answer(request: Request, question: str) -> Answer:
-    runtime = _runtime(request)
+async def _await_work[T](
+    request: Request, action: Callable[[Event], T], timeout: float, operation: str
+) -> T:
     slot: ExecutionSlot = request.app.state.execution_slot
-    work = asyncio.create_task(slot.run(lambda _stop: runtime.ask(question)))
+    work = asyncio.create_task(slot.run(action))
     disconnect = asyncio.create_task(_wait_for_disconnect(request))
     try:
         done, _ = await asyncio.wait(
             (work, disconnect),
-            timeout=request.app.state.settings.ask_timeout_seconds,
+            timeout=timeout,
             return_when=asyncio.FIRST_COMPLETED,
         )
         if work in done:
             return work.result()
         if disconnect in done:
             raise ApiError(499, "client_disconnected", "Client disconnected.")
-        raise ApiError(504, "answer_timeout", "The local answer took too long.")
+        raise ApiError(504, f"{operation}_timeout", "The local worker took too long.")
     except Busy:
         raise ApiError(409, "busy", "The local worker is busy.") from None
+    except ConfigurationError:
+        raise ApiError(
+            409,
+            "configuration_mismatch",
+            "Verify the frozen configuration and active index.",
+        ) from None
     except ApiError:
         raise
     except Exception:
-        raise ApiError(500, "answering_failed", "The local answer failed.") from None
+        code = "answering_failed" if operation == "answer" else "evaluation_failed"
+        raise ApiError(500, code, "The local operation failed.") from None
     finally:
         work.cancel()
         disconnect.cancel()
@@ -301,8 +314,14 @@ async def ask_question(request: Request, response: Response) -> AnswerResponse:
             "unexpected_query_parameters",
             "Submit the question in the JSON body only.",
         )
-    payload = await _read_question(request)
-    result = await _await_answer(request, payload.question)
+    payload = await _read_body(request, AskRequest)
+    runtime = _runtime(request)
+    result = await _await_work(
+        request,
+        lambda _stop: runtime.ask(payload.question),
+        request.app.state.settings.ask_timeout_seconds,
+        "answer",
+    )
     metrics: ApiMetrics = request.app.state.metrics
     metrics.observe_outcome(result.status)
     response.status_code = _ANSWER_CODES.get(result.status, 200)
@@ -316,6 +335,57 @@ async def ask_question(request: Request, response: Response) -> AnswerResponse:
         trace=result.trace,
         server_elapsed_ms=(perf_counter() - started) * 1000,
     )
+
+
+@_ROUTES.post(
+    "/evaluations",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {"schema": EvaluationRequest.model_json_schema()}
+            },
+        }
+    },
+    responses={
+        code: {"model": ErrorResponse} for code in (409, 413, 415, 422, 500, 503, 504)
+    },
+)
+async def evaluate(request: Request, response: Response) -> EvaluationRun:
+    if request.query_params:
+        raise ApiError(
+            422, "unexpected_query_parameters", "Send the selection in the JSON body."
+        )
+    payload = await _read_body(request, EvaluationRequest)
+    evaluator = _runtime(request).evaluator
+    if evaluator is None:
+        raise ApiError(503, "not_ready", "The local evaluator is unavailable.")
+    run_id = uuid4()
+    try:
+        run = await _await_work(
+            request,
+            lambda stop: evaluator.run(payload, stop, run_id=run_id),
+            request.app.state.settings.evaluation_timeout_seconds,
+            "evaluation",
+        )
+    except ApiError as error:
+        saved_path = evaluator.run_dir / f"{run_id.hex}.json"
+        if error.status == 504 or await asyncio.to_thread(saved_path.is_file):
+            error.headers["Location"] = f"/evaluations/{run_id.hex}"
+        raise
+    response.headers["Location"] = f"/evaluations/{run.run_id}"
+    response.headers["Cache-Control"] = "no-store"
+    return run
+
+
+@_ROUTES.get("/evaluations/{run_id}", responses={404: {"model": ErrorResponse}})
+async def saved_evaluation(run_id: RunId, request: Request) -> EvaluationRun:
+    try:
+        return await asyncio.to_thread(
+            load_run, request.app.state.settings.run_dir, run_id
+        )
+    except FileNotFoundError:
+        raise ApiError(404, "not_found", "Evaluation run not found.") from None
 
 
 def create_app(

@@ -59,6 +59,23 @@ def test_rebuild_keeps_counts_and_refuses_stale_inputs(small_index):
 
 
 @pytest.mark.integration
+def test_evaluation_identity_verifies_stored_vectors_on_rebuild(small_index):
+    root, corpus, embedder = small_index
+    index.rebuild_index(root, corpus, embedder)
+    with index.open_index(root, corpus, embedder) as opened:
+        before = opened.evaluation_identity()
+    # Same dimensions, model, input manifest and point count, different vector.
+    embedder.encode = lambda texts: [
+        [0.0, 1.0] + [0.0] * (DIMENSION - 2) for _ in texts
+    ]
+    index.rebuild_index(root, corpus, embedder)
+    with index.open_index(root, corpus, embedder) as opened:
+        after = opened.evaluation_identity()
+    assert before[:2] == after[:2]
+    assert before[2] != after[2]
+
+
+@pytest.mark.integration
 def test_encoder_runtime_change_requires_rebuild(small_index, monkeypatch):
     root, corpus, embedder = small_index
     index.rebuild_index(root, corpus, embedder)

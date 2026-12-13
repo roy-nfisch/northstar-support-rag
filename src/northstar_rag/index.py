@@ -111,6 +111,27 @@ class LocalIndex:
     def token_count(self, text: str) -> int:
         return self._embedder.token_count(text)
 
+    def evaluation_identity(self) -> tuple[str, dict, str]:
+        """Bind the settings to this open collection's payloads and vectors."""
+        fingerprint = self.validate_current()
+        _validate_database(self._client, self._metadata)
+        digest = sha256()
+        offset = None
+        while True:
+            points, offset = self._client.scroll(
+                COLLECTION,
+                limit=64,
+                offset=offset,
+                with_payload=True,
+                with_vectors=True,
+            )
+            for point in points:
+                record = [point.id, point.payload, point.vector]
+                digest.update(json.dumps(record, sort_keys=True).encode() + b"\n")
+            if offset is None:
+                break
+        return fingerprint, self._metadata, digest.hexdigest()
+
     def inspect(self) -> dict:
         points, _ = self._client.scroll(
             COLLECTION, limit=1, with_payload=True, with_vectors=False

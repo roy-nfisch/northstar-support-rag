@@ -1,21 +1,21 @@
 """Request and response contracts for the local inspection API."""
 
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
+from ..evaluation.models import EvaluationCase as EvaluationCase
+from ..evaluation.models import (
+    QuestionText,
+    StrictModel,
+)
+from ..evaluation.models import RandomQuestion as RandomQuestion
 from ..ingestion import NORTHSTAR_SOURCE_IDS
 from ..pipeline import AnswerStatus, AnswerTrace
-from ..settings import MAX_QUESTION_CHARS
 
 Mode = Literal["local_extractive"]
 CaseSet = Literal["calibration", "supplemental", "final"]
-QuestionText = Annotated[str, Field(min_length=1, max_length=MAX_QUESTION_CHARS)]
-
-
-class StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class ServerSettings(StrictModel):
@@ -30,6 +30,9 @@ class ServerSettings(StrictModel):
     index: Path = Path("storage/index")
     answer_settings: Path = Path("config/calibration.json")
     case_dir: Path = Path("data/evaluation")
+    frozen_dir: Path = Path("config/frozen")
+    run_dir: Path = Path("storage/reports/evaluations")
+    evaluation_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
     ask_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     mode: Mode = "local_extractive"
 
@@ -73,17 +76,6 @@ class AnswerResponse(StrictModel):
     citations: tuple[str, ...]
     trace: AnswerTrace
     server_elapsed_ms: float
-
-
-class RandomQuestion(StrictModel):
-    id: str
-    question: QuestionText
-
-
-class EvaluationCase(RandomQuestion):
-    expected_sources: list[str]
-    required_terms: list[str]
-    should_abstain: bool
 
 
 class CasesResponse(StrictModel):
