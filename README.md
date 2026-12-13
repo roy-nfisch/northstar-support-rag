@@ -121,6 +121,8 @@ access for its documentation assets.
 For the host browser connection and API behavior, follow the
 [local API guide](docs/api.md). A separate
 [container guide](docs/containers.md) describes the standalone Docker option.
+The [monitoring guide](docs/monitoring.md) shows how to start Prometheus and
+Grafana for either run option.
 
 ## Ask a support question
 

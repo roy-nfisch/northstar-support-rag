@@ -53,6 +53,10 @@ are available through explicit inspection for the later evaluation milestone.
 | `GET /questions/random?set=calibration` | Return an example ID and question, ready for editing |
 | `GET /index` | Read the index summary and safe sample metadata |
 | `GET /evaluation/cases?set=calibration` | Inspect expected results separately |
+| `GET /metrics` | Scrape local runtime counters and latency histograms |
+
+Use the [monitoring guide](monitoring.md) for the optional Prometheus and
+Grafana setup.
 
 Random selection accepts `calibration` and `supplemental`. Case inspection also
 accepts `final`. These names map to approved files on the server. Requests do

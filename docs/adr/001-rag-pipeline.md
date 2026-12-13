@@ -709,28 +709,29 @@ index owner — scaling beyond one app instance needs a separate storage decisio
 Persist and back up reviewed state — bootstrap pinned model/index artifacts before
 serving traffic. Package/model downloads are setup operations, not runtime services.
 
-## Proposed monitoring — Prometheus and Grafana
+## Local monitoring — Prometheus and Grafana
 
-Schedule this small monitoring increment after the API and before baseline
-evaluation. Agree any deferral before starting evaluation. The Compose stack
-remains opt-in at startup. Expose a local `GET /metrics` endpoint for Prometheus — Grafana reads that
-time-series store, not the RAG application's JSON reports directly.
+The API exposes `GET /metrics` for Prometheus. Grafana reads that time-series
+store. The Compose stack starts only when requested. See the
+[monitoring guide](../monitoring.md) for the Mac commands and scrape checks.
 
 Start with one dashboard:
 
 - Request count and errors by route template/status.
 - Server response-time histograms and latency percentiles, split by baseline/live mode.
 - Answered, abstained and rejected-citation outcomes.
-- Provider calls, failures and timeouts — token usage only when the provider returns it.
+- Provider calls, failures and timeouts belong at the live provider boundary.
+  Record token usage only when returned. These series are unavailable in local
+  extractive mode.
 
 Use bounded labels only. Never label metrics with questions, answers, document
 text, run IDs, user identifiers, keys or tokens. Dashboard health/latency is not
 answer relevance or faithfulness — those stay in the reviewed evaluation reports.
 An abstention rate alone does not distinguish correct refusals from missed answers.
 
-Propose `monitoring/prometheus.yml`, a provisioned Grafana datasource and one
-dashboard JSON, plus `compose.monitoring.yaml` for the two optional services on
-the trusted host. Keep Grafana/Prometheus ports loopback-only and check conflicts.
+The repository includes scrape configuration, a provisioned datasource and one
+dashboard under `monitoring/`. The `compose.monitoring.yaml` overlay runs
+Prometheus and Grafana with loopback-only host ports.
 Use a reviewed loopback forward/proxy to the sandbox's metrics endpoint — verify
 the actual container-to-host route because a container's localhost is not the
 host's localhost. Do not solve scraping by exposing the API to the LAN, mounting
@@ -740,10 +741,8 @@ When using the standalone application Compose stack instead, Prometheus scrapes
 the API service over its private Compose network — it needs no OpenShell forward.
 Select the scrape target for the chosen run option, rather than starting a second API.
 
-Acceptance: a known API request changes the expected counter, latency is observed,
-and a forced test error appears without leaking content. This proposal does not
-start containers or apply additional network permissions. Plan/review this
-increment before implementation — do not silently drop it or required evaluation.
+Verify that a known API request changes the expected counter and latency
+histogram, and that a controlled error appears without exposing its contents.
 
 ## Proposed layout
 
