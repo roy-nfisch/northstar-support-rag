@@ -6,13 +6,14 @@ the evidence, and abstain when the evidence is missing or does not apply.
 
 Northstar runs locally through a command-line tool, a FastAPI API, and a small
 inspection web UI. They share the same pipeline, pinned MiniLM on CPU, and local
-Qdrant index. Answers include source citations and an evidence trace. Evaluation
-reports are the next milestone. The local baseline needs no OpenAI key.
+Qdrant index. Answers include source citations and an evidence trace. The
+[evaluation report](reports/evaluation_report.md) records the first offline
+baseline. Running locally needs no OpenAI key.
 
-## Current project flow
+## Current local flow
 
-The CLI and server run locally in OpenShell. This diagram is maintained
-alongside changes to the implementation.
+The CLI and server run locally in OpenShell with MiniLM and extractive
+answers. The [OpenAI comparison](docs/openai-comparison.md) has its own diagram.
 
 ```mermaid
 flowchart TD
@@ -30,13 +31,17 @@ flowchart TD
         QE --> S[Search for matching chunks]
         S --> G[Filter unsafe text and check relevance]
         G --> P[Fit complete paragraphs within the budget]
-        P --> V[Copy evidence and validate citations]
+        P --> L[Copy evidence locally]
+        L --> V[Validate citations]
         V --> A[Answer with source citations]
         G --> N[Abstain when evidence is insufficient]
         P --> N
         V --> F[Report invalid output]
     end
     I --> S
+    EC[Calibration or final questions] --> EV[Evaluation runner]
+    EV -->|Question only| Q
+    EV --> ER[Saved scores and traces]
     CFG[calibration.json settings] -.-> G
     CFG -.-> P
 
@@ -51,7 +56,8 @@ flowchart TD
 
     class D,C,E build
     class I storage
-    class Q,QE,S,G,P,V,X answering
+    class Q,QE,S,G,P,L,V,X answering
+    class EC,EV,ER build
     class CFG settings
     class U,API,CLI web
     class A success
@@ -126,7 +132,8 @@ Grafana for either run option.
 
 Use the [evaluation guide](docs/evaluation.md) to calibrate, freeze a
 configuration, and review saved results. The [baseline report](reports/evaluation_report.md)
-records the first frozen final run.
+records the first frozen final run. See the [OpenAI comparison guide](docs/openai-comparison.md)
+for the optional experiment and its approval steps.
 
 ## Ask a support question
 
@@ -155,7 +162,8 @@ fast unit suite. `--inexact` keeps the CPU dependencies already installed there.
 ```sh
 uv tool run --from ruff==0.17.7 ruff check src scripts tests
 uv run --locked --only-dev --inexact pytest -m unit \
-  --ignore=tests/retrieval/test_local_index.py --ignore=tests/api --ignore=tests/evaluation
+  --ignore=tests/retrieval/test_local_index.py --ignore=tests/api \
+  --ignore=tests/evaluation --ignore=tests/answering/test_openai.py
 ```
 
 For the offline CPU and Qdrant integration tests, use the staged model snapshot.
@@ -168,7 +176,8 @@ HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 \
   tests/bootstrap/test_model_cache.py tests/retrieval
 HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 \
   RAG_MODEL_CACHE="$PWD/storage/models/minilm/$revision" \
-  uv run --locked --no-sync pytest -m 'unit or integration' tests/api tests/evaluation
+  uv run --locked --no-sync pytest -m 'unit or integration' \
+  tests/api tests/evaluation tests/answering/test_openai.py
 ```
 
 The offline smoke test checks that a paraphrase finds the required evidence,

@@ -195,7 +195,7 @@ few safe chunks and more indexed candidates are available. The score threshold
 then applies to the safe top-k list. Each ask validates the active index inputs
 against the corpus and MiniLM manifest before encoding the question. The trace
 records the settings, algorithm versions, and index fingerprint in a
-configuration snapshot. Freezing remains part of the evaluation milestone.
+configuration snapshot. The evaluator freezes those inputs for final runs.
 
 Record the ranking stage so metric comparisons remain meaningful. Tune threshold
 and applicability together: a nearby refund document does not establish that a
@@ -205,10 +205,12 @@ version or content hash. Each run also records the exact code revision and dirty
 state — retain a source fingerprint when uncommitted changes exist or Git metadata
 is unavailable. Record corpus and case hashes too. Live generation needs its own
 calibration and frozen snapshot.
-For a generator-only comparison, hold retrieval settings fixed. If live
-calibration changes them, disclose that the experiment compares whole pipelines.
-Final questions and published reference results are already visible — describe
-this as a teaching evaluation, not an unseen held-out benchmark.
+For a generator-only comparison, hold retrieval settings fixed. The OpenAI
+experiment uses the checked-in fictional corpus and selected evaluation cases.
+The default API and browser ask path stays local. They can read saved live
+runs. Use the [OpenAI comparison guide](../openai-comparison.md) for the operator
+workflow and budget. Final questions and published reference results are
+visible, so report the comparison as exploratory teaching evidence.
 
 ### Local CLI reference
 
@@ -768,7 +770,9 @@ was recorded. Answer traces include the resulting index identity.
 │   ├── embedding.py              # Offline MiniLM token counts and embeddings
 │   ├── index.py                  # Local Qdrant ownership, rebuild and search
 │   ├── settings.py               # Validated answering settings and identity
-│   ├── generation.py             # Extractive generator and output validation
+│   ├── generation.py             # Local extraction and output validation
+│   ├── openai_generation.py      # Optional OpenAI transport and request limits
+│   ├── pipeline_factory.py       # MiniLM and answer-pipeline construction
 │   ├── pipeline.py               # Answer orchestration and guardrails
 │   ├── evaluation/
 │   │   ├── __init__.py           # Public evaluation entry point
@@ -782,18 +786,19 @@ was recorded. Answer traces include the resulting index identity.
 │   │   └── routes.py             # FastAPI routes and application lifespan
 │   └── web/                      # Small UI — calls the API
 ├── config/
-│   ├── calibration.json          # Editable settings, no secrets
-│   ├── frozen/                   # Reviewed immutable settings snapshots
+│   ├── calibration.json          # Local answering settings
+│   ├── openai-comparison.json    # OpenAI model, limits and pricing assumptions
+│   ├── frozen/                   # Reviewed local and live snapshots
 │   └── openshell/                # Generic reviewed template, no credentials
 ├── data/                         # Supplied corpus and external case JSON
 ├── tests/
 │   ├── bootstrap/                # Sandbox bootstrap behaviour
 │   ├── retrieval/                # Chunk search and real index/model checks
-│   ├── generation/               # Extractive/live generator contracts
+│   ├── answering/                # Local pipeline and fake-provider checks
 │   ├── evaluation/               # Metrics, freeze and report checks
 │   ├── api/                      # Routes and request/response checks
 │   ├── container/                # Installed application image smoke checks
-│   └── fixtures/                 # Small supplemental inputs/expected outputs
+│   └── openshell/                # Scoped policy and profile template checks
 ├── reports/                      # Reviewed baseline/live reports
 ├── scripts/                      # Reviewed bootstrap and local maintenance
 ├── monitoring/                   # Optional Prometheus/Grafana configuration

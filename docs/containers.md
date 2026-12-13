@@ -109,11 +109,12 @@ to stop only Prometheus and Grafana while the app keeps running.
 
 ## Isolated verification
 
-A separate CI job builds the application image and runs its smoke test as the
-default non-root user with the network disabled. The test mounts only the public
-verified model snapshot. It rebuilds an index, starts the API inside the
-container, and checks health, index inspection, a custom question, random
-selection, and case inspection over container loopback.
+A separate CI job validates the Compose configuration, builds the application
+image, and runs its smoke test as the default non-root user with the network
+disabled. The test mounts only the verified public model snapshot. It builds a
+fresh index, checks health, the UI, custom and random questions, and case
+inspection over container loopback. It then saves an offline calibration report,
+restarts the server, and loads the same report.
 
 To run the same smoke script from the Mac deployment copy, build the image and
 run it with external networking disabled. These commands need Docker only and
