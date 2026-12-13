@@ -11,6 +11,7 @@ from starlette.routing import BaseRoute, Mount, Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..pipeline import AnswerStatus
+from ..settings import LIVE_MODE
 from .models import Mode
 
 _BUCKETS = (
@@ -53,23 +54,25 @@ class ApiMetrics:
             buckets=_BUCKETS,
             registry=self.registry,
         )
-        outcomes = Counter(
+        self._outcomes = Counter(
             "northstar_rag_outcomes_total",
-            "RAG outcomes received by the question endpoint.",
+            "RAG outcomes received by the question endpoints.",
             ("mode", "outcome"),
             registry=self.registry,
         )
-        self._outcomes = {
-            status: outcomes.labels(mode=mode, outcome=status.value)
-            for status in AnswerStatus
-        }
+        for status in AnswerStatus:
+            self._outcomes.labels(mode=mode, outcome=status.value)
 
-    def observe_request(self, route: str, status: int, elapsed: float) -> None:
+    def observe_request(
+        self, route: str, status: int, elapsed: float, *, live_openai: bool = False
+    ) -> None:
         self._requests.labels(route=route, status=str(status)).inc()
-        self._duration.labels(route=route, mode=self._mode).observe(elapsed)
+        mode = LIVE_MODE if live_openai else self._mode
+        self._duration.labels(route=route, mode=mode).observe(elapsed)
 
-    def observe_outcome(self, outcome: AnswerStatus) -> None:
-        self._outcomes[outcome].inc()
+    def observe_outcome(self, outcome: AnswerStatus, *, live_openai: bool = False) -> None:
+        mode = LIVE_MODE if live_openai else self._mode
+        self._outcomes.labels(mode=mode, outcome=outcome.value).inc()
 
 
 class RequestMetrics:
@@ -111,7 +114,10 @@ class RequestMetrics:
             route = self._routes.get(scope.get("endpoint"), "unmatched")
         if route == "/metrics" and scope["method"] == "GET":
             return
-        self._metrics.observe_request(route, status, elapsed)
+        live_openai = scope["method"] == "POST" and route in (
+            "/evaluation/openai", "/questions/ask/openai"
+        )
+        self._metrics.observe_request(route, status, elapsed, live_openai=live_openai)
 
 
 def endpoint_templates(

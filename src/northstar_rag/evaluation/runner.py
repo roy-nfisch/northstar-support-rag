@@ -1,13 +1,11 @@
 """Freeze settings against an open index and persist bounded evaluations."""
 
 import json
-import os
 import re
 import subprocess
 from collections.abc import Callable
 from hashlib import sha256
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from threading import Event
 from time import monotonic
 from uuid import UUID, uuid4
@@ -41,6 +39,7 @@ from .models import (
     Snapshot,
 )
 from .scoring import score_case, summarize
+from .storage import publish
 
 _PACKAGE = Path(__file__).resolve().parents[1]
 _CASES = TypeAdapter(list[EvaluationCase])
@@ -103,24 +102,6 @@ def _provenance(case_bytes: bytes) -> Provenance:
         source_sha256=_source_hash(list(_PACKAGE.rglob("*.py"))),
         cases_sha256=sha256(case_bytes).hexdigest(),
     )
-
-
-def _publish(path: Path, data: bytes) -> None:
-    """Atomically publish a complete file, refusing to replace an existing name."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
-        try:
-            temp.write(data)
-            temp.flush()
-            os.fsync(temp.fileno())
-            os.link(temp.name, path)
-            directory = os.open(path.parent, os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-        finally:
-            Path(temp.name).unlink(missing_ok=True)
 
 
 def snapshot_id(snapshot: Snapshot) -> str:
@@ -221,7 +202,7 @@ class Evaluator:
             )
         snapshot = self._snapshot(self._settings())
         identity = snapshot_id(snapshot)
-        _publish(
+        publish(
             self.frozen_dir / f"{identity}.json",
             snapshot.model_dump_json(indent=2).encode(),
         )
@@ -257,6 +238,29 @@ class Evaluator:
             )
         return frozen
 
+    def _cases(self, case_set: str) -> tuple[bytes, list[EvaluationCase]]:
+        raw, cases = _read_cases(self.case_dir, case_set)
+        if self.openai is not None and (
+            sha256(raw).hexdigest() != APPROVED_CASE_DIGESTS[case_set]
+        ):
+            raise ConfigurationError("Live evaluation requires the approved case fixture")
+        return raw, cases
+
+    def validate_live_index(self) -> None:
+        """Verify the approved published index for a live browser action."""
+        if self.openai is None:
+            raise ConfigurationError("Live generation is unavailable")
+        self._snapshot(self._settings())
+
+    def live_calibration_case(self, question_id: str) -> EvaluationCase:
+        """Preview a reviewed case after validating the live index and settings."""
+        self.validate_live_index()
+        _, cases = self._cases("calibration")
+        for case in cases:
+            if case.id == question_id:
+                return case
+        raise ConfigurationError("Unknown approved calibration case")
+
     def run(
         self,
         request: EvaluationRequest,
@@ -279,7 +283,7 @@ class Evaluator:
                     "The Sol model ID is limited to a one-question connection check"
                 )
             snapshot = self._select(request)
-            raw, cases = _read_cases(self.case_dir, request.case_set)
+            raw, cases = self._cases(request.case_set)
             if question_id is not None:
                 if self.openai is None or request.case_set != "calibration":
                     raise ValueError("A single-case run requires live calibration")
@@ -287,10 +291,6 @@ class Evaluator:
                 if not cases:
                     raise ValueError("Unknown calibration question ID")
             if self.openai is not None:
-                if sha256(raw).hexdigest() != APPROVED_CASE_DIGESTS[request.case_set]:
-                    raise ConfigurationError(
-                        "Live evaluation requires the approved case fixture"
-                    )
                 if self.prepare_live_ask is None:
                     raise ConfigurationError("Live generation is unavailable")
                 ask, generator = self.prepare_live_ask(stop, deadline)
@@ -405,14 +405,14 @@ class Evaluator:
             run.first_final_run_id = run.run_id
             run.report_markdown = _markdown(run)
             try:
-                _publish(first, run.model_dump_json(indent=2).encode())
+                publish(first, run.model_dump_json(indent=2).encode())
             except FileExistsError:
                 run.first_final_run_id = EvaluationRun.model_validate_json(
                     first.read_bytes()
                 ).run_id
                 run.exploratory = True
         run.report_markdown = _markdown(run)
-        _publish(
+        publish(
             self.run_dir / f"{run.run_id}.json", run.model_dump_json(indent=2).encode()
         )
 

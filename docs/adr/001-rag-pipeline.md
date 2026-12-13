@@ -94,18 +94,23 @@ Expected answers/labels belong to the evaluator only, never the answer pipeline.
 
 The current API implements health, question submission/random selection, index and
 case inspection, and a small browser UI. The routes use Pydantic contracts and
-call the existing local pipeline. Evaluation runs use the same local pipeline
-and execution slot. The [evaluation guide](../evaluation.md) covers saved
+default to the existing local pipeline for Ask and Evaluation. The opt-in
+OpenAI paths use the same local retrieval pipeline and execution slot. One
+shared reservation covers either a confirmed typed question in Ask or
+a fixed fictional calibration case in Evaluation. The [evaluation guide](../evaluation.md) covers saved
 reports and the actual-versus-expected results view.
 
 | Route | What the reviewer can see or do |
 |---|---|
 | `GET /health` | Readiness without private configuration or keys |
-| `POST /questions/ask` | Submit a typed or selected question — return answer/status, citations, evidence, configuration ID and server elapsed time |
+| `POST /questions/ask` | Submit a question locally and return the answer or status, citations, evidence, configuration ID and server elapsed time |
+| `POST /questions/ask/openai` | Submit a typed question with same-origin JSON and explicit confirmation of the preview |
 | `GET /index` | Counts, chunk metadata and safe sample text — no rebuild on GET |
 | `GET /questions/random` | Pick a question from an approved fixture set — return its ID/text without generating an answer |
 | `GET /evaluation/cases` | Select calibration/final cases and inspect expected results |
-| `POST /evaluations` | Calibration: snapshot draft settings — final: require verified frozen ID |
+| `POST /evaluations` | Run local calibration with draft settings or local final cases with a verified frozen ID |
+| `GET /evaluation/openai` | Read availability or preview the approved case, model and reservation ceiling |
+| `POST /evaluation/openai` | Confirm the fixed-case OpenAI evaluation through same-origin JSON |
 | `GET /evaluations/{run_id}` | Inspect actual vs expected decisions, metrics and report |
 
 The root UI presents these views — FastAPI `/docs` helps inspect the API. Index
@@ -115,8 +120,15 @@ runs without feeding labels to the pipeline. Display server elapsed time
 separately from browser round-trip latency — report timings per generation mode.
 The server validates approved case sets and configuration IDs, not arbitrary
 client file paths. Generation mode comes from the recorded configuration.
-Reject conflicting overrides. Live calls additionally require server-side opt-in,
-so selecting a mode in the browser cannot enable spending by itself.
+Reject conflicting overrides. Browser OpenAI access requires trusted OpenShell
+transport, server-side opt-in, and explicit confirmation of the displayed
+configuration. Ask discloses that the entered question and selected fictional
+support excerpts can go to OpenAI. Approval applies to the displayed question,
+model and reservation ceiling. The first accepted confirmation in either view
+durably claims the shared reservation, including if evidence checks later lead
+to abstention. The connection-check model alias remains restricted to the fixed
+Evaluation case. The Ask claim contains only its originating view and Ask
+saves no evaluation result. Saved evaluations are available without live credentials.
 
 Run one API worker owning one index/client, opened and closed through application
 lifespan. Serialize answer/evaluation work behind one non-queued execution slot.
@@ -207,9 +219,11 @@ is unavailable. Record corpus and case hashes too. Live generation needs its own
 calibration and frozen snapshot.
 For a generator-only comparison, hold retrieval settings fixed. The OpenAI
 experiment uses the checked-in fictional corpus and selected evaluation cases.
-The default API and browser ask path stays local. They can read saved live
-runs. Use the [OpenAI comparison guide](../openai-comparison.md) for the operator
-workflow and budget. Final questions and published reference results are
+Ask defaults to local generation, with a separately confirmed typed-question
+path when OpenAI browser access is enabled. Evaluation can run the fixed case
+and read saved live runs, including the separately approved CLI comparisons. Use the
+[OpenAI comparison guide](../openai-comparison.md) for the operator workflow
+and budget. Final questions and published reference results are
 visible, so report the comparison as exploratory teaching evidence.
 
 ### Local CLI reference

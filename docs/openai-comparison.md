@@ -2,8 +2,8 @@
 
 Use the published [offline baseline](../reports/evaluation_report.md) as the
 reference point. The comparison uses the supplied fictional support corpus
-and reviewed fixture questions. Run the normal CLI, API, and browser locally
-for free-form questions.
+and reviewed fixture questions. Free-form Ask defaults to local generation.
+Browser OpenAI access also supports one confirmed typed question.
 
 ## Where the API key goes
 
@@ -56,6 +56,61 @@ flowchart TD
 
 The comparison uses [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create).
 The default Compose service and normal CI use the local extractive path.
+
+## Run OpenAI in the browser
+
+After the operator approves one paid attempt, use a POSIX shell in the
+prepared OpenShell checkout. Keep the existing approved fictional corpus,
+published baseline index and calibration files. Use a reviewed server JSON
+with the fields from `config/openai-comparison.json`. Set `max_requests` to
+`1` and use the exact approved model, token limit, timeout, price inputs and
+budget for this one attempt. The app estimates a conservative reservation
+from those inputs. The reservation ceiling is an application limit, not a
+provider invoice amount.
+
+Save the reviewed settings as `storage/openai-browser.json` in OpenShell.
+Start the loopback server with its existing pinned index and the attached
+OpenShell provider placeholder.
+
+```sh
+mkdir -p storage/reports/evaluations
+NORTHSTAR_ENABLE_OPENAI=1 uv run --offline --locked --no-sync \
+  python -m northstar_rag serve --openai-browser-config storage/openai-browser.json
+```
+
+Open [the loopback app](http://127.0.0.1:8000/) from the browser through
+the SSH forward shown in the [API guide](api.md#run-in-openshell). Use the
+same port in the browser, on the host side of the forward, and in the VM server
+settings. Choose how to use the one shared reservation. The connection-check
+alias `gpt-6.2-sol` is available only for the fixed Evaluation case. Typed Ask
+requires an operator-approved model that supports that path.
+
+- In **Ask**, type a question and choose **OpenAI** under **Answer provider**.
+  Review the configured model and reservation ceiling, then select the approval
+  checkbox and click **Ask**. Changing the question, including with **Random
+  question**, clears approval. If evidence and budget checks pass, the app sends
+  the question and selected fictional support excerpts to OpenAI. Keep personal
+  information, credentials and confidential details out of the question.
+  The app displays the Ask response in the browser and saves no evaluation
+  report for it.
+- In **Evaluation**, choose **OpenAI evaluation** under **Answer provider**. Review the
+  fixed `cal01` question, model and reservation ceiling. Select the approval
+  checkbox, then click **Run OpenAI evaluation**. The saved evaluation compares the
+  result with the fixture's expected outcome.
+
+The first accepted confirmation claims the single reservation before any
+provider call. This includes a run that abstains locally or ends before
+contacting OpenAI. The claim survives restarts in `storage/reports/evaluations`
+or the configured `--run-dir`. Keep that directory when restarting. Failed or
+interrupted requests retain the claim and have no automatic retry. A crash before
+writing an evaluation trace can leave a claim with no saved result.
+Use **Load evaluation result** to open that trace once the worker saves it.
+A new approved attempt needs a separate operator-prepared run directory.
+
+**Local (extractive)** is the default in both views and remains available
+after the shared reservation is used. To inspect a saved local or OpenAI run
+without a provider credential, paste its run ID in **Saved run ID** and click
+**Load run**.
 
 ## Store the key on the trusted Mac
 

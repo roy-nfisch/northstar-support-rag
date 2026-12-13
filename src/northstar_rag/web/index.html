@@ -34,6 +34,23 @@
           <form id="ask-form" class="card composer">
             <label for="question" class="field-label">Question</label>
             <textarea id="question" rows="4" maxlength="2048" required placeholder="How do I reset my password?"></textarea>
+            <div id="ask-provider-picker" class="picker">
+              <label for="ask-provider" class="field-label">Answer provider</label>
+              <select id="ask-provider">
+                <option value="local">Local (extractive)</option>
+                <option id="openai-ask-option" value="openai" hidden disabled>OpenAI</option>
+              </select>
+            </div>
+            <div id="openai-ask" hidden>
+              <p id="openai-ask-summary" class="muted" role="status"></p>
+              <div id="openai-ask-approval" hidden>
+                <p class="muted">If the evidence checks pass, OpenAI receives this question and the selected fictional support excerpts. Keep personal information, credentials, and confidential details out of the question.</p>
+                <label>
+                  <input id="openai-ask-confirm" type="checkbox" disabled>
+                  I approve sending this question and using the single shared OpenAI reservation.
+                </label>
+              </div>
+            </div>
             <div class="actions">
               <div class="picker">
                 <label for="random-set" class="visually-hidden">Random question set</label>
@@ -100,11 +117,18 @@
 
     <section id="evaluation-view" aria-labelledby="evaluation-title" hidden>
       <div class="page-heading">
-        <h1 id="evaluation-title">Baseline evaluation</h1>
-        <p>Run a case set through the local pipeline and compare its answers with the expected results.</p>
+        <h1 id="evaluation-title">Evaluation</h1>
+        <p>Compare a pipeline run with the expected results.</p>
       </div>
       <div class="stack">
         <div class="card">
+          <div id="evaluation-provider-picker" class="picker">
+            <label for="evaluation-provider" class="field-label">Answer provider</label>
+            <select id="evaluation-provider">
+              <option value="local">Local (extractive)</option>
+              <option id="openai-evaluation-option" value="openai" hidden disabled>OpenAI evaluation</option>
+            </select>
+          </div>
           <form id="evaluation-form" class="actions tools">
             <div class="picker">
               <label for="evaluation-set" class="field-label">Case set</label>
@@ -120,6 +144,18 @@
             <button type="submit" class="primary">Run evaluation</button>
           </form>
           <p id="final-hint" class="muted" hidden>Run the final set after freezing your calibration settings.</p>
+          <div id="openai-evaluation" hidden>
+            <p id="openai-evaluation-summary" class="muted" role="status"></p>
+            <p id="openai-evaluation-question" class="body-text" hidden></p>
+            <form id="openai-evaluation-form" class="actions tools" hidden>
+              <label>
+                <input id="openai-evaluation-confirm" type="checkbox" required>
+                I approve up to one paid OpenAI attempt.
+              </label>
+              <button id="openai-evaluation-run" type="submit" class="primary">Run OpenAI evaluation</button>
+            </form>
+            <button id="openai-evaluation-load" type="button" class="secondary" hidden>Load evaluation result</button>
+          </div>
           <form id="saved-run-form" class="actions tools">
             <div class="picker">
               <label for="saved-run-id" class="field-label">Saved run ID</label>

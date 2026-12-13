@@ -7,7 +7,9 @@ from pydantic import ConfigDict, Field, field_validator
 
 from ..evaluation.models import EvaluationCase as EvaluationCase
 from ..evaluation.models import (
+    Digest,
     QuestionText,
+    RunId,
     StrictModel,
 )
 from ..evaluation.models import RandomQuestion as RandomQuestion
@@ -34,6 +36,7 @@ class ServerSettings(StrictModel):
     run_dir: Path = Path("storage/reports/evaluations")
     evaluation_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
     ask_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    openai_browser_config: Path | None = None
     mode: Mode = "local_extractive"
 
 
@@ -81,6 +84,34 @@ class AnswerResponse(StrictModel):
 class CasesResponse(StrictModel):
     case_set: CaseSet
     cases: tuple[EvaluationCase, ...]
+
+
+class OpenAIConfirmation(StrictModel):
+    confirmation_id: Digest
+    confirmed: bool
+
+    @field_validator("confirmed")
+    @classmethod
+    def require_confirmation(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("Confirm the OpenAI attempt")
+        return value
+
+
+class OpenAIAskRequest(OpenAIConfirmation, AskRequest):
+    pass
+
+
+class OpenAIBrowserStatus(StrictModel):
+    state: Literal["unavailable", "available", "claimed"]
+    ask_available: bool = False
+    case_id: Literal["cal01"] = "cal01"
+    question: QuestionText | None = None
+    model: str | None = None
+    budget_microusd: int | None = None
+    confirmation_id: Digest | None = None
+    claimed_by: Literal["ask", "evaluation"] | None = None
+    run_id: RunId | None = None
 
 
 class ErrorDetail(StrictModel):

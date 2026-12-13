@@ -6,6 +6,17 @@ the server. Pydantic validates requests, responses, and server settings. The `ap
 package groups `models.py`, `runtime.py`, and `routes.py`, matching the API
 subject under `tests/api/`. Its public entry point is `create_app`.
 
+The browser defaults to **Local (extractive)** in **Ask** and **Evaluation**.
+The operator can enable OpenAI on the loopback server with one reservation
+shared by both views. `GET /evaluation/openai` reports availability and,
+when available, the reviewed evaluation question, model, reservation ceiling
+and confirmation ID. Both OpenAI POST routes require same-origin JSON with
+that ID and `confirmed: true`. `POST /questions/ask/openai` also requires the
+typed `question` and returns a normal answer and trace. The app displays this
+result without writing an evaluation report. `POST /evaluation/openai`
+runs the fixed fixture and saves its result. See the
+[operator setup and UI steps](openai-comparison.md#run-openai-in-the-browser).
+
 ## Run in OpenShell
 
 From the project root in the active OpenShell checkout, use a POSIX shell and
@@ -49,7 +60,8 @@ are available through explicit case inspection and in saved evaluation results.
 | Route | Purpose |
 | --- | --- |
 | `GET /health` | Check readiness and the local generation mode |
-| `POST /questions/ask` | Submit a JSON object containing only `question` |
+| `POST /questions/ask` | Submit a JSON object containing only `question` for local generation |
+| `POST /questions/ask/openai` | Submit a typed question with explicit confirmation of the enabled OpenAI provider |
 | `GET /questions/random?set=calibration` | Return an example ID and question, ready for editing |
 | `GET /index` | Read the index summary and safe sample metadata |
 | `GET /evaluation/cases?set=calibration` | Inspect expected results separately |
@@ -90,6 +102,7 @@ a saved failure also has a `Location` and is ready to load. That record
 can have an empty case list and no verified snapshot. See the
 [evaluation guide](evaluation.md) for freeze, scoring and reproducibility.
 
-The browser and API run local evaluations. To view a saved OpenAI comparison,
-load its run ID in **Evaluation**. The report identifies the generation mode.
-The [OpenAI comparison guide](openai-comparison.md) covers the separate CLI workflow.
+The browser can also run the opt-in fixed-case OpenAI evaluation. To view a saved
+OpenAI comparison, load its run ID in **Evaluation**. The report identifies
+the generation mode. The [OpenAI comparison guide](openai-comparison.md)
+covers OpenAI access in the browser and the separately approved CLI workflow.

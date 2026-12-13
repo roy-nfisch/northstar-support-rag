@@ -102,6 +102,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="OpenAI comparison settings for freeze or evaluate",
     )
     parser.add_argument(
+        "--openai-browser-config",
+        type=Path,
+        help="Operator-approved OpenAI settings for browser access with serve",
+    )
+    parser.add_argument(
         "--question-id", help="Run one approved live calibration case"
     )
     parser.add_argument(
@@ -200,6 +205,7 @@ def _serve(
             case_dir=args.case_dir,
             frozen_dir=args.frozen_dir,
             run_dir=args.run_dir,
+            openai_browser_config=args.openai_browser_config,
         )
     except ValidationError:
         parser.error(
@@ -226,6 +232,8 @@ def main() -> None:
             parser.error("--live-config requires freeze or evaluate")
         if args.settings is not None:
             parser.error("--live-config uses the fixed baseline retrieval settings")
+    if args.openai_browser_config is not None and args.operation != "serve":
+        parser.error("--openai-browser-config requires serve")
     if args.question_id is not None and (
         args.live_config is None
         or args.operation != "evaluate"

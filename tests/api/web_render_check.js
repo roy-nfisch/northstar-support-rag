@@ -79,9 +79,29 @@ const responses = {
   [`/evaluations/${evaluation.run_id}`]: evaluation,
   [timedOutPath]: timedOutRun,
 };
+const openaiPath = '/evaluation/openai';
+const preview = {
+  state: 'available', ask_available: true, case_id: 'cal01', question: payload,
+  model: 'reviewed-model', budget_microusd: 42000, confirmation_id: 'd'.repeat(64),
+};
+const openaiRun = {
+  ...evaluation, case_set: 'calibration', snapshot: {
+    configuration: { openai: { model: preview.model } },
+  },
+};
+responses[openaiPath] = { state: 'unavailable' };
+const askPath = '/questions/ask/openai';
+responses[askPath] = responses['/questions/ask'];
 globalThis.fetch = async (url, options) => {
   assert.ok(url in responses, `Unexpected request ${url}`);
   calls.push({ url, options });
+  if (url === openaiPath && options.method === 'POST') {
+    responses[openaiPath] = { state: 'claimed', run_id: openaiRun.run_id };
+    return { ok: true, json: async () => openaiRun };
+  }
+  if (url === askPath) {
+    responses[openaiPath] = { state: 'claimed', claimed_by: 'ask' };
+  }
   if (url === '/questions/ask' && JSON.parse(options.body).question === 'Busy?') {
     return { ok: false, json: async () => ({
       error: { code: 'busy', message: 'The local worker is busy.' },
@@ -105,7 +125,7 @@ async function check() {
   await get('random').events.click({ currentTarget: get('random') });
   assert.equal(get('question').value, payload);
   assert.deepEqual(calls.map(({ url }) => url), [
-    '/health', '/questions/random?set=calibration',
+    '/health', openaiPath, '/questions/random?set=calibration',
   ]);
   await get('ask-form').events.submit({ preventDefault() {} });
   const ask = calls.find(({ url }) => url === '/questions/ask');
@@ -159,6 +179,110 @@ async function check() {
   await get('saved-run-form').events.submit({ preventDefault() {} });
   assert.equal(calls.at(-1).url, timedOutPath);
   assert.equal(get('evaluation-status').textContent, 'incomplete');
+  assert.equal(get('openai-ask-option').hidden, true);
+  responses[openaiPath] = { ...preview, ask_available: false };
+  await refreshOpenAIBrowser();
+  assert.equal(get('openai-ask-option').hidden, true);
+  assert.equal(get('openai-evaluation-option').disabled, false);
+  responses[openaiPath] = preview;
+  await refreshOpenAIBrowser();
+  assert.equal(get('openai-evaluation-option').disabled, false);
+  get('evaluation-provider').value = 'openai';
+  get('evaluation-provider').events.change();
+  assert.equal(get('evaluation-form').hidden, true);
+  assert.equal(get('openai-evaluation-question').textContent, payload);
+  assert.match(get('openai-evaluation-summary').textContent, /reviewed-model.*US\$0.042000/);
+  const before = calls.length;
+  await get('openai-evaluation-form').events.submit({ preventDefault() {} });
+  assert.equal(calls.length, before);
+  get('openai-evaluation-confirm').checked = true;
+  const refreshed = {
+    ...preview, confirmation_id: 'e'.repeat(64), model: 'new-reviewed-model',
+  };
+  responses[openaiPath] = refreshed;
+  await refreshOpenAIBrowser();
+  assert.equal(get('openai-evaluation-confirm').checked, false);
+  assert.match(get('openai-evaluation-summary').textContent, /new-reviewed-model/);
+  const afterRefresh = calls.length;
+  await get('openai-evaluation-form').events.submit({ preventDefault() {} });
+  assert.equal(calls.length, afterRefresh);
+  const immediateFetch = globalThis.fetch;
+  let finishStaleStatus;
+  globalThis.fetch = (url, options) => {
+    if (url === openaiPath && options.method !== 'POST' && !finishStaleStatus) {
+      return new Promise((resolve) => {
+        finishStaleStatus = () => resolve({ ok: true, json: async () => refreshed });
+      });
+    }
+    return immediateFetch(url, options);
+  };
+  const staleRefresh = refreshOpenAIBrowser();
+  get('openai-evaluation-confirm').checked = true;
+  await get('openai-evaluation-form').events.submit({ preventDefault() {} });
+  assert.equal(calls[afterRefresh].url, openaiPath);
+  assert.deepEqual(JSON.parse(calls[afterRefresh].options.body), {
+    confirmation_id: refreshed.confirmation_id, confirmed: true,
+  });
+  assert.equal(get('openai-evaluation-form').hidden, true);
+  assert.match(get('evaluation-run-id').textContent, /OpenAI/);
+  assert.equal(get('openai-evaluation-load').hidden, false);
+  finishStaleStatus();
+  await staleRefresh;
+  globalThis.fetch = immediateFetch;
+  assert.equal(get('openai-evaluation-form').hidden, true);
+  assert.equal(get('openai-evaluation-load').hidden, false);
+  assert.equal(get('openai-ask-option').disabled, true);
+  get('saved-run-id').value = timedOutRun.run_id;
+  responses[`/evaluations/${openaiRun.run_id}`] = openaiRun;
+  await get('openai-evaluation-load').events.click();
+  assert.equal(calls.at(-1).url, `/evaluations/${openaiRun.run_id}`);
+  assert.equal(get('saved-run-id').value, openaiRun.run_id);
+
+  responses[openaiPath] = preview;
+  await refreshOpenAIBrowser();
+  assert.equal(get('openai-ask-option').disabled, false);
+  get('ask-provider').value = 'openai';
+  get('ask-provider').events.change();
+  assert.match(get('openai-ask-summary').textContent, /reviewed-model.*US\$0.042000/);
+  const consent = get('openai-ask-confirm');
+  get('question').value = 'Custom question';
+  consent.checked = true;
+  consent.events.change();
+  get('question').value = 'Edited question';
+  get('question').events.input();
+  assert.equal(consent.checked, false);
+  consent.checked = true;
+  consent.events.change();
+  await get('random').events.click({ currentTarget: get('random') });
+  assert.equal(consent.checked, false);
+  get('question').value = 'Custom question';
+  consent.checked = true;
+  consent.events.change();
+  responses[openaiPath] = { state: 'unavailable' };
+  await refreshOpenAIBrowser();
+  assert.equal(consent.checked, false);
+  assert.equal(get('ask-provider').value, 'openai');
+  assert.equal(get('submit-question').disabled, true);
+  const unavailableCalls = calls.length;
+  await get('ask-form').events.submit({ preventDefault() {} });
+  assert.equal(calls.length, unavailableCalls);
+  responses[openaiPath] = refreshed;
+  await refreshOpenAIBrowser();
+  assert.equal(consent.checked, false);
+  const askBefore = calls.length;
+  await get('ask-form').events.submit({ preventDefault() {} });
+  assert.equal(calls.length, askBefore);
+  consent.checked = true;
+  consent.events.change();
+  await get('ask-form').events.submit({ preventDefault() {} });
+  assert.equal(calls[askBefore].url, askPath);
+  assert.deepEqual(JSON.parse(calls[askBefore].options.body), {
+    question: 'Custom question', confirmation_id: refreshed.confirmation_id, confirmed: true,
+  });
+  assert.equal(get('submit-question').disabled, true);
+  assert.equal(get('openai-evaluation-load').hidden, true);
+  assert.match(get('openai-evaluation-summary').textContent, /Ask used the shared/);
+
 }
 
 check().catch((error) => {
