@@ -9,6 +9,8 @@
 !config/
 !config/minilm.json
 !config/calibration.json
+!config/frozen/
+!config/frozen/*.json
 !data/
 !data/**
 **/__pycache__/

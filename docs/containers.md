@@ -32,7 +32,7 @@ ssh -o ForwardAgent=no rag-workspace 'set -eu
 cd /sandbox/mle-rag-pipeline-project
 tar --exclude="__pycache__" --exclude="*.py[cod]" -czf - \
   Dockerfile .dockerignore compose.yaml pyproject.toml uv.lock src data \
-  config/minilm.json config/calibration.json storage/container-models/minilm \
+  config/minilm.json config/calibration.json config/frozen storage/container-models/minilm \
   tests/container/smoke.py compose.monitoring.yaml monitoring.env.example monitoring' \
   | tar -xzpf - -C "$rag_deploy_dir" &&
   cd "$rag_deploy_dir" &&
@@ -66,8 +66,10 @@ checks. `docker compose -p northstar-rag -f compose.yaml ps` shows its health st
 startup opens the existing index and loads the model before accepting questions.
 
 The staged public model copy and `config/calibration.json` are mounted read-only. Source
-documents and the web UI are packaged in the image. Named volumes hold the index
-and future reports. They are separate from OpenShell's local index directory.
+documents, frozen evaluation configurations and the web UI are packaged in the
+image. Named volumes hold the index and saved evaluation runs. They are separate
+from OpenShell's local index and report directories. To use a new frozen
+configuration in Docker, export a fresh deployment copy and rebuild the image.
 The image contains the local extractive mode and needs no OpenAI key.
 
 Ordinary Docker does not provide OpenShell's credential placeholders. Keep real

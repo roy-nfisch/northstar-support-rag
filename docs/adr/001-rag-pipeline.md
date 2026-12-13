@@ -94,9 +94,9 @@ Expected answers/labels belong to the evaluator only, never the answer pipeline.
 
 The current API implements health, question submission/random selection, index and
 case inspection, and a small browser UI. The routes use Pydantic contracts and
-call the existing local pipeline. The evaluation milestone owns evaluation
-execution, saved reports, and the actual-versus-expected report view. The
-[API guide](../api.md) describes the current server and that handoff.
+call the existing local pipeline. Evaluation runs use the same local pipeline
+and execution slot. The [evaluation guide](../evaluation.md) covers saved
+reports and the actual-versus-expected results view.
 
 | Route | What the reviewer can see or do |
 |---|---|
@@ -164,8 +164,10 @@ then explicitly freeze into a new `config/frozen/<id>.json`. Calibration runs
 record a hashed copy of the current draft. A freeze refuses overwrite — final
 runs require and verify the frozen configuration and matching index fingerprint.
 Changing settings requires a new snapshot, not editing an old result's inputs.
-Results from the first final evaluation must not guide further calibration.
-Retain that result — any later changed-setting run is labelled exploratory.
+Results from the first completed final evaluation must not guide further
+calibration. Retain that result as the baseline. Later completed final
+runs are labeled exploratory. Failed or incomplete attempts retain their
+own run IDs and do not claim the baseline.
 
 - `top_k`: number of ranked, safety-filtered chunks considered before the evidence
   threshold. Repeated chunks from one source can occupy multiple positions.
@@ -282,15 +284,9 @@ the instruction template, question, citation wrappers, and output is reserved
 before packing. The literal validator requires every cited output block to
 match a complete passed paragraph after whitespace normalization.
 
-See the [local answering decisions](../presentation/retrieval-decisions.md#local-answering)
-for the reasoning and observed applicability limits.
-
-The required `reports/evaluation_report.md` will include all 16 final cases,
-configuration, recall@k, MRR, relevance, faithfulness and decision accuracy with
-explicit rubrics/denominators and a per-question results table — two failures or
-fragile successes — threshold
-evidence — three prioritized improvements — and answers to the submission questions.
-Commit reviewed baseline and separate live reports, not a fictional placeholder.
+The [baseline report](../../reports/evaluation_report.md) records the final
+cases, scores, calibration evidence, and observed applicability failures.
+Record any live evaluation in a separate reviewed report.
 Keep raw runtime traces ignored — retain enough reviewed per-case evidence to
 reproduce the reported result. Independently review live paraphrases — unreviewed
 faithfulness stays unrated. No mandatory LLM-as-a-judge.
@@ -766,7 +762,7 @@ was recorded. Answer traces include the resulting index identity.
 ```text
 .
 ├── src/northstar_rag/
-│   ├── __main__.py               # Rebuild, inspect, ask and serve commands
+│   ├── __main__.py               # Rebuild, inspect, ask, serve, freeze and evaluate
 │   ├── ingestion.py              # Documents, chunks and source loading
 │   ├── model_snapshot.py         # Shared manifest and snapshot validation
 │   ├── embedding.py              # Offline MiniLM token counts and embeddings
@@ -774,7 +770,11 @@ was recorded. Answer traces include the resulting index identity.
 │   ├── settings.py               # Validated answering settings and identity
 │   ├── generation.py             # Extractive generator and output validation
 │   ├── pipeline.py               # Answer orchestration and guardrails
-│   ├── evaluation.py             # Planned metrics, freeze and saved runs
+│   ├── evaluation/
+│   │   ├── __init__.py           # Public evaluation entry point
+│   │   ├── runner.py             # Run evaluation, verify freezes and save results
+│   │   ├── models.py             # Pydantic evaluation and report contracts
+│   │   └── scoring.py            # Deterministic rubric and metric aggregation
 │   ├── api/
 │   │   ├── __init__.py           # Public application factory
 │   │   ├── models.py             # Pydantic contracts and runtime settings

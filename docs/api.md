@@ -44,7 +44,7 @@ measures its own work. Browser round-trip time also includes transport overhead.
 The case-inspection view shows expected sources, facts, and abstention labels.
 Those labels stay separate from the question submission. Calibration examples
 are the default. Supplemental demo cases live in their own file. Final cases
-are available through explicit inspection for the later evaluation milestone.
+are available through explicit case inspection and in saved evaluation results.
 
 | Route | Purpose |
 | --- | --- |
@@ -73,11 +73,19 @@ Request errors contain a short code and message. Private paths, exception bodies
 and credential values stay out of responses. The UI renders source text as text
 so markup from a document cannot become executable HTML.
 
-## Evaluation handoff
+## Run and inspect evaluations
 
-The evaluation milestone will add `POST /evaluations` and
-`GET /evaluations/{run_id}` using the same execution slot. A run request will select an approved case set and a
-configuration identity. Final runs require a verified frozen configuration.
-The response will identify a completed, failed, or incomplete saved run and
-link its per-case results. That work also owns the actual-versus-expected report
-view and durable report storage.
+`POST /evaluations` runs calibration or final cases using the same execution
+slot as answering. For calibration, send
+`{"case_set":"calibration","configuration_id":"draft"}`. For a final run,
+pass `"final"` and the ID printed by the freeze command. The server verifies
+the snapshot against the open index before running the final cases.
+
+`GET /evaluations/{run_id}` reads a saved run. It includes the status, per-case
+results, scores, and Markdown report. Use the **Evaluation** view to run or load
+an evaluation and inspect expected and actual results side by side. If the
+request times out, HTTP 504 includes the saved run URL in `Location`. Fetch
+that URL after the worker finishes. If setup fails before the response,
+a saved failure also has a `Location` and is ready to load. That record
+can have an empty case list and no verified snapshot. See the
+[evaluation guide](evaluation.md) for freeze, scoring and reproducibility.

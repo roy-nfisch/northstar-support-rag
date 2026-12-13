@@ -20,6 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 COPY config/minilm.json config/calibration.json config/
+COPY --chown=1000:1000 config/frozen/ config/frozen/
 COPY data/ data/
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
