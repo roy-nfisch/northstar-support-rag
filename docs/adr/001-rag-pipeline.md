@@ -12,14 +12,19 @@ change live policies or make paid calls — ask before each milestone starts.
 Build our own Northstar assistant for the [course brief](../../project-description.md).
 It must retrieve approved evidence, cite answers, abstain when evidence does not
 apply, and demonstrate its limits through evaluation.
+
+The sections below record the accepted design and the implemented interfaces.
+The production deployment diagram remains a proposal. Operational commands live
+in the linked setup guides.
+
 ## Proposed decisions
 
 - **API first.** FastAPI serves one small HTML/JavaScript UI. No separate frontend
   framework, agent tool execution or multi-user production service.
-- **OOD with few moving parts.** Typed document, chunk, search-hit and answer
-  records — one `RAGPipeline` coordinates ingestion/retrieval, generation and output
-  validation. Inject an embedder/generator for tests and the live comparison.
-  Use functions for stateless transformations, not class hierarchies.
+- **Simple domain objects.** Use typed document, chunk, search-hit and answer
+  records. Ingestion builds the index. One `RAGPipeline` coordinates retrieval,
+  generation and output validation. Inject the retriever and generator for tests
+  and the live comparison. Use functions for stateless transformations.
 - **Local baseline first.** Pinned MiniLM on CPU, paragraph-aware chunks and
   Qdrant local mode. Begin with reproducible rebuilds and a single application
   process — a local index is not a shared production database. Load all supplied
@@ -152,13 +157,13 @@ diagnostic traces without exposing provider bodies or secrets to the browser.
 After client disconnect or a deadline, stop scheduling further cases, but hold
 the execution slot until underlying blocking work has actually finished. A
 cancelled coroutine does not kill its thread or guarantee a hard wall-time cap.
-Use bounded SDK/network timeouts and never retry automatically. Test cancellation
+Use bounded network timeouts and never retry automatically. Test cancellation
 followed by another request before treating serialization as verified.
 
-The UI accepts a question typed by the user. A separate **Random question**
-button fills the same editable question box with an example. In either case,
-the user selects **Ask** to submit it through `POST /questions/ask`. Selection itself
-makes no LLM call and incurs no provider cost. Default to calibration cases.
+The UI accepts a question typed by the user. **Random question** fills the same
+editable box with an example. Selecting **Ask** submits to `POST /questions/ask`
+for local extraction or, after confirmation, `POST /questions/ask/openai` for
+OpenAI. Filling the box makes no provider request. Default to calibration cases.
 Allow a separately maintained supplemental set for demos. Final-set inspection
 is explicit and read-only — do not use random final cases to tune settings.
 Expected answers stay in the separate inspection view, never in the answer
@@ -268,7 +273,7 @@ increase scores. The API/UI makes both expected and actual outcomes inspectable.
 Document any label disagreement instead of changing the supplied labels.
 
 Use only accepted evidence. Separate retrieved text from system instructions.
-isolate the malicious example from safe policy paragraphs. Exclude/log chunks
+Isolate the malicious example from safe policy paragraphs. Exclude/log chunks
 containing the attack, including any overlapping copies, while retaining safe
 surrounding evidence. With no safe applicable evidence, abstain without calling
 a generator. Require in-answer `[document_id]` citations and reject IDs absent
@@ -277,16 +282,16 @@ applicability gate: normalized query/evidence term and phrase overlap plus expli
 topic/condition matches, calibrated on calibration cases, never question IDs or
 expected-label lookup. Record `no_evidence`, `unsafe_evidence` or `inapplicable`
 when rejecting a request. This heuristic can falsely accept or reject a policy.
-test a supplemental near-topic unsupported case and report that limitation.
+Test a supplemental near-topic unsupported case and report that limitation.
 These checks are not general prompt injection prevention and do not prove each
 answer claim is supported.
 
 Bound chunk length against the pinned encoder's token limit, including the title.
-split long paragraphs without silently truncating them. Deterministically pack
+Split long paragraphs without silently truncating them. Deterministically pack
 ranked accepted chunks within the selected generation context budget, reserving
 space for instructions, question, citation wrappers and output. Record passed and
 omitted chunk IDs. Do not cut chunks mid-sentence or remove policy conditions.
-abstain if usable evidence cannot fit. Validate citations/faithfulness against
+Abstain if usable evidence cannot fit. Validate citations/faithfulness against
 the post-packing context, not discarded chunks. Re-run the applicability gate on
 that context if packing removed evidence it relied on. Freeze these budget rules.
 
@@ -328,9 +333,9 @@ Show each metric's eligible-case count. If its denominator is zero, report
 
 CI stays keyless: fast tests plus a small cached CPU real-model integration check,
 including paraphrase retrieval through pinned MiniLM/Qdrant with metadata checks.
-never automatic paid generation on a pull request. Fake-provider tests cover no
-generation after a failed gate, overlapping attack exclusion with safe policy
-retained, fabricated citations, busy requests and operational failures.
+Automatic paid generation is excluded from pull-request checks. Fake-provider
+tests cover generation being skipped after a failed gate, attack exclusion with
+safe policy retained, fabricated citations, busy requests and operational failures.
 
 ## Proposed OpenShell environment and configuration
 
@@ -467,7 +472,7 @@ The bootstrap should:
    its policies/providers — stop on conflicts and explain recovery.
 3. Create the sandbox with the reviewed policy and establish the single checkout.
    Use public access or a separately approved repo credential for a private clone.
-   never copy host login caches or forward an SSH agent. Document the explicit
+   Never copy host login caches or forward an SSH agent. Document the explicit
    checkout handover when starting from an existing host copy.
 4. Install locked dependencies and bootstrap the pinned embedding cache. Once
    the application exists, check the no-key baseline, API/index readiness and
@@ -508,11 +513,11 @@ GitHub access still require the separate reviewed grants below.
   requires separate review of the exact revision, files and redirect/storage hosts.
 - **OpenAI:** baseline mode has no provider attachment requirement. Before live
   runs, store a dedicated development key through trusted host-side administration.
-  the workload receives a placeholder. Bind it to the selected API host, route,
-  method and verified application executable. Choose Responses or Chat Completions
-  with the generator implementation — do not allow both or all `/v1/**` by default.
+  The workload receives a placeholder. Bind it to the selected API host, route,
+  method and verified application executable. The implemented transport uses
+  `POST /v1/chat/completions`. Bind the profile to that route.
 - **Git:** scope access to `roy-nfisch/mle-rag-pipeline-project`. Fetch/read first.
-  branch push or PR access needs an explicit reviewed grant and user instruction.
+  Branch push or PR access needs an explicit reviewed grant and user instruction.
   Do not inherit the previous taxi project's provider grants or repositories.
 - **Agent sign-in:** review its separate endpoints and login state. A coding-agent
   subscription login is not the RAG application's OpenAI API credential.
@@ -535,9 +540,10 @@ corpus privacy rules instead of forwarding arbitrary user secrets or personal da
 
 ### CPU dependencies and pinned model cache
 
-Keep Sentence Transformers, NumPy, Pydantic and local Qdrant. Remove unused
-LangChain/provider adapters and direct CLI/dotenv dependencies. Add API/server
-packages and the OpenAI SDK when implementing those features.
+The runtime uses Sentence Transformers, NumPy, Pydantic and local Qdrant.
+FastAPI and Uvicorn serve the API. The OpenAI transport uses HTTPX directly
+for bounded requests and response validation. The locked environment contains
+these dependencies in `pyproject.toml` and `uv.lock`.
 
 Use uv's explicit CPU-only PyTorch index. The previous PyPI lock included CUDA,
 NVIDIA and Triton packages on Linux. Setting `device="cpu"` changes execution,
@@ -575,10 +581,10 @@ correct. Retrieval quality remains part of the ingestion/retrieval implementatio
 ### Verification before calling the setup ready
 
 1. Lint/review templates, check effective permissions and verify required isolation.
-   apply only after approval. Keep the prior configuration for recovery.
+   Apply only after approval. Keep the prior configuration for recovery.
 2. Verify package/model bootstrap and a repeat run from cache without live generation.
 3. Use a dummy credential to check placeholder delivery and controlled replacement.
-   verify a disallowed destination/method is denied. Do not print secret values or
+   Verify a disallowed destination/method is denied. Do not print secret values or
    treat an upstream authentication error alone as proof of successful replacement.
 4. After explicit live approval, attach the real credential and start fresh app
    processes. Make one bounded OpenAI call before a separately approved evaluation.
@@ -732,9 +738,9 @@ Start with one dashboard:
 - Request count and errors by route template/status.
 - Server response-time histograms and latency percentiles, split by baseline/live mode.
 - Answered, abstained and rejected-citation outcomes.
-- Provider calls, failures and timeouts belong at the live provider boundary.
-  Record token usage only when returned. These series are unavailable in local
-  extractive mode.
+- Provider call counts and reservations are recorded in saved live evaluation
+  reports. Provider-specific Prometheus counters and token-usage series are
+  outside the current metrics implementation.
 
 Use bounded labels only. Never label metrics with questions, answers, document
 text, run IDs, user identifiers, keys or tokens. Dashboard health/latency is not
@@ -783,6 +789,8 @@ was recorded. Answer traces include the resulting index identity.
 │   ├── model_snapshot.py         # Shared manifest and snapshot validation
 │   ├── embedding.py              # Offline MiniLM token counts and embeddings
 │   ├── index.py                  # Local Qdrant ownership, rebuild and search
+│   ├── retrieval.py              # Search hits and retriever interface
+│   ├── applicability.py          # Query terms, topics and condition matching
 │   ├── settings.py               # Validated answering settings and identity
 │   ├── generation.py             # Local extraction and output validation
 │   ├── openai_generation.py      # Optional OpenAI transport and request limits
@@ -792,12 +800,15 @@ was recorded. Answer traces include the resulting index identity.
 │   │   ├── __init__.py           # Public evaluation entry point
 │   │   ├── runner.py             # Run evaluation, verify freezes and save results
 │   │   ├── models.py             # Pydantic evaluation and report contracts
-│   │   └── scoring.py            # Deterministic rubric and metric aggregation
+│   │   ├── scoring.py            # Deterministic rubric and metric aggregation
+│   │   └── storage.py            # Atomic publication of immutable records
 │   ├── api/
 │   │   ├── __init__.py           # Public application factory
 │   │   ├── models.py             # Pydantic contracts and runtime settings
 │   │   ├── runtime.py            # Index lifetime and shared execution slot
-│   │   └── routes.py             # FastAPI routes and application lifespan
+│   │   ├── routes.py             # FastAPI routes and application lifespan
+│   │   ├── openai_browser.py     # Shared confirmed OpenAI attempt
+│   │   └── metrics.py            # Bounded request and outcome metrics
 │   └── web/                      # Small UI — calls the API
 ├── config/
 │   ├── calibration.json          # Local answering settings
