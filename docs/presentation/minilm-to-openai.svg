@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
   <title id="title">From local MiniLM to OpenAI</title>
-  <desc id="description">Stacked bars for the same 16 final questions. The local MiniLM baseline answered 3 supported questions and correctly abstained on 3, for 6 of 16 correct. With targeted wording, MiniLM answered 4 and abstained on 3, for 7 of 16. OpenAI with MiniLM retrieval and the original wording check scored 6 of 16. OpenAI with full context answered 10 and abstained on 3, for 13 of 16.</desc>
+  <desc id="description">Correct answer-or-refuse decisions on 16 final questions. The frozen Local baseline answered 3 and correctly refused 3, for 6 of 16. Local with targeted wording answered 4 and correctly refused 3 at each of K = 3, 4, and 5, for 7 of 16. OpenAI with MiniLM retrieval answered 3 and correctly refused 3, for 6 of 16. OpenAI with full context answered 10 and correctly refused 3 on the first run, for 13 of 16. On the repeat it answered 12 and correctly refused 3, for 15 of 16.</desc>
 
   <rect width="1600" height="900" fill="#ffffff"/>
   <g font-family="Inter, Arial, Helvetica, sans-serif" fill="#15243b">
@@ -16,8 +16,8 @@
     <path d="M518 269V735 M726 269V735 M934 269V735 M1142 269V735 M1350 269V735"
           fill="none" stroke="#d8e1eb" stroke-width="2"/>
 
-    <g>
-      <text x="92" y="310" font-size="27" font-weight="700">MiniLM baseline</text>
+    <g transform="translate(0 -10)">
+      <text x="92" y="310" font-size="27" font-weight="700">Frozen Local baseline</text>
       <text x="92" y="342" font-size="21" fill="#42546a">Local extractive answers</text>
       <path d="M518 288H1350V340H518Z" fill="#edf2f7"/>
       <path d="M518 288H674V340H518Z" fill="#155bc3"/>
@@ -27,9 +27,9 @@
       <text x="1377" y="324" font-size="28" font-weight="700">6 / 16</text>
     </g>
 
-    <g>
-      <text x="92" y="423" font-size="27" font-weight="700">MiniLM + targeted wording</text>
-      <text x="92" y="455" font-size="21" fill="#42546a">Same retrieval rankings</text>
+    <g transform="translate(0 -35)">
+      <text x="92" y="423" font-size="27" font-weight="700">Local + targeted wording</text>
+      <text x="92" y="455" font-size="21" fill="#42546a">Same answers at K = 3, 4, and 5</text>
       <path d="M518 401H1350V453H518Z" fill="#edf2f7"/>
       <path d="M518 401H726V453H518Z" fill="#155bc3"/>
       <path d="M726 401H882V453H726Z" fill="#08786f"/>
@@ -38,7 +38,7 @@
       <text x="1377" y="437" font-size="28" font-weight="700">7 / 16</text>
     </g>
 
-    <g>
+    <g transform="translate(0 -60)">
       <text x="92" y="536" font-size="27" font-weight="700">OpenAI + MiniLM retrieval</text>
       <text x="92" y="568" font-size="21" fill="#42546a">GPT-5.4 mini, original wording check</text>
       <path d="M518 514H1350V566H518Z" fill="#edf2f7"/>
@@ -49,15 +49,26 @@
       <text x="1377" y="550" font-size="28" font-weight="700">6 / 16</text>
     </g>
 
-    <g>
+    <g transform="translate(0 -85)">
       <text x="92" y="649" font-size="27" font-weight="700">OpenAI + full context</text>
-      <text x="92" y="681" font-size="21" fill="#42546a">GPT-5.4 mini, safe text from all 10 docs</text>
+      <text x="92" y="681" font-size="21" fill="#42546a">GPT-5.4 mini, original run</text>
       <path d="M518 627H1350V679H518Z" fill="#edf2f7"/>
       <path d="M518 627H1038V679H518Z" fill="#155bc3"/>
       <path d="M1038 627H1194V679H1038Z" fill="#08786f"/>
       <text x="778" y="662" text-anchor="middle" font-size="24" font-weight="700" fill="#ffffff">10</text>
       <text x="1116" y="662" text-anchor="middle" font-size="24" font-weight="700" fill="#ffffff">3</text>
       <text x="1377" y="663" font-size="28" font-weight="700">13 / 16</text>
+    </g>
+
+    <g>
+      <text x="92" y="654" font-size="27" font-weight="700">OpenAI + full context</text>
+      <text x="92" y="686" font-size="21" fill="#42546a">GPT-5.4 mini, repeat run</text>
+      <path d="M518 632H1350V684H518Z" fill="#edf2f7"/>
+      <path d="M518 632H1142V684H518Z" fill="#155bc3"/>
+      <path d="M1142 632H1298V684H1142Z" fill="#08786f"/>
+      <text x="830" y="667" text-anchor="middle" font-size="24" font-weight="700" fill="#ffffff">12</text>
+      <text x="1220" y="667" text-anchor="middle" font-size="24" font-weight="700" fill="#ffffff">3</text>
+      <text x="1377" y="668" font-size="28" font-weight="700">15 / 16</text>
     </g>
 
     <path d="M518 735H1350" fill="none" stroke="#9aabbe" stroke-width="2"/>
@@ -70,6 +81,6 @@
     </g>
 
     <path d="M92 802H1508" fill="none" stroke="#d8e1eb" stroke-width="2"/>
-    <text x="92" y="849" font-size="23" fill="#42546a">Targeted wording recovered the HTTP 429 answer. All four runs correctly abstained on all three unsupported questions.</text>
+    <text x="92" y="849" font-size="23" fill="#42546a">K did not change the Local answers. Both full-context runs skipped MiniLM and the applicability check.</text>
   </g>
 </svg>

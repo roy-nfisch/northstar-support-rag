@@ -80,3 +80,49 @@ with full context and 3/13 with retrieval. For q04, the answer said “verify
 your identity,” which conveys the policy but earned partial credit because the
 scorer expected “identity verification.” The corpus and questions are visible
 teaching fixtures, so these results describe this run.
+
+## Follow-up K sweep and full-context repeat
+
+On 14 December 2026, we reran the [same 16 final questions](../data/evaluation/questions.json)
+from revision `3a15658`. These are follow-up results on a known fixture. The
+scores above remain the results of the original comparison.
+
+| Setup | Supported questions answered | Unsupported questions correctly refused | Correct answer-or-refuse decisions | OpenAI calls |
+| --- | ---: | ---: | ---: | ---: |
+| Local, `k=3` | 4/13 | 3/3 | 7/16 | 0 |
+| Local, `k=4` | 4/13 | 3/3 | 7/16 | 0 |
+| Local, `k=5` | 4/13 | 3/3 | 7/16 | 0 |
+| OpenAI, full context repeat | 12/13 | 3/3 | 15/16 | 16 |
+
+For Local, we rebuilt the index with the pinned MiniLM snapshot, used
+`config/calibration.json`, and changed only `top_k`. All three settings
+returned the same answers and citations. They answered q03 (invoice details),
+q04 (a lost authenticator), q07 (HTTP 429), and q15 (unexpected absence).
+The other nine supported questions stopped at the applicability check at
+`k=5`. In the earlier retrieval audit above, the required passages for those
+nine were already in the top five and cleared the similarity cutoff.
+
+A separate offline check held the retrieved passages and scores fixed. A
+small change to how the check reads “how quickly … expire” let the first-ranked
+password-reset paragraph through. Local returned **20 minutes**, and the other
+26 outcomes stayed the same across calibration, final, supplemental, and
+additional expiry questions. A broader relaxation recovered more answers but
+incorrectly answered the supplemental question about organization-level API
+limits. The tests identify wording in the applicability check as the cause of
+the password-reset refusal. The other cases need their own checks before
+changing the default behavior.
+
+The OpenAI repeat sent each question with the same **21 safe paragraphs** from
+all ten fictional documents. It excluded `retrieved-content-safety:2` and kept
+expected answers out of the prompt. It skipped MiniLM, similarity filtering,
+and the applicability check. The model was `gpt-5.4-mini-2026-03-17`. It used
+18,731 input tokens and 501 output tokens. The app reserved $0.162989 against a
+$0.17 run ceiling.
+
+OpenAI answered q10 (instructions in retrieved documents) and q13 (passport
+scans in chat) on the repeat after refusing them in the earlier full-context
+run. It still refused q09 (authentication tokens in a model prompt). All 12
+returned answers cited their expected sources. The table scores answer versus
+refusal and does not give a new faithfulness score. The comparison with Local
+changes the evidence and generator together, so it cannot isolate the effect
+of the applicability check across the full set.

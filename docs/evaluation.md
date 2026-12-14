@@ -48,6 +48,15 @@ the snapshot. To compare an updated pipeline, keep the same index and
 settings, freeze the updated configuration, and run the same final set with
 its new ID. Cite the published report for the original baseline.
 
+## Follow-up retrieval check
+
+In the [follow-up experiment](../reports/full-context-comparison.md#follow-up-k-sweep-and-full-context-repeat),
+Local gave identical answers on the 16 final questions at `k=3`, `4`, and `5`.
+The password-reset trace identified the applicability check as the point where
+the first-ranked passage was lost. A temporary wording change recovered that
+answer with the same retrieved evidence. The report also records the separate
+OpenAI full-context repeat.
+
 ## Open a saved run
 
 Each run has a JSON file in `storage/reports/evaluations/` with the Markdown

@@ -139,20 +139,29 @@ original baseline. See the [saved-run workflow](../evaluation.md#open-a-saved-ru
 
 ## From local MiniLM to OpenAI
 
-![Correct decisions out of 16. MiniLM baseline 6, MiniLM with targeted wording 7, OpenAI with MiniLM retrieval 6, and OpenAI with full context 13. All four correctly abstained on three unsupported questions.](minilm-to-openai.svg)
+![Correct decisions out of 16. Frozen local baseline 6, Local with targeted wording 7 at each tested K, OpenAI with MiniLM retrieval 6, and the two OpenAI full-context runs 13 and 15.](minilm-to-openai.svg)
 
-Use the [slide-ready chart](minilm-to-openai.svg) to show what changed at each
-step. The two local runs used the same MiniLM rankings. Targeted wording let
-the HTTP 429 paragraph through and took the score from 6/16 to 7/16.
-The OpenAI retrieval run used the original wording check. Full context gave
-GPT‑5.4 mini the safe paragraphs from all ten documents and skipped the local
-applicability check. See the [baseline report](../../reports/evaluation_report.md)
-and [full-context comparison](../../reports/full-context-comparison.md).
+The [chart](minilm-to-openai.svg) keeps the original scores and shows the
+full-context repeat separately. The wording update moved Local from 6/16 to
+7/16 by recovering the HTTP 429 answer. Changing how many passages Local
+considered, from three to four or five, changed none of its answers.
+
+**What blocked the password-reset answer?** MiniLM ranked the right paragraph
+first. It cleared the similarity cutoff, then the applicability check rejected
+it. A temporary wording change recovered the **20-minute** answer with the
+same ranking and left the other 26 test outcomes unchanged. Show the trace
+and the recovered answer together. The test identified which check blocked
+this answer. It did not establish that removing the check is safe for every
+question. [Follow-up results](../../reports/full-context-comparison.md#follow-up-k-sweep-and-full-context-repeat)
 
 ## Retrieval versus full context
 
-Put this table on the slide. Both runs used GPT‑5.4 mini and the same 16 final
-questions.
+This table shows the original GPT‑5.4 mini comparison on the 16 final
+questions. The later full-context repeat answered 12 of 13 supported questions
+and correctly refused all three unsupported questions, for 15/16 correct
+decisions. It sent each question with 21 safe paragraphs and used 16 calls.
+Both full-context runs skipped MiniLM and the applicability check. Use the
+repeat to show that scores can vary between runs.
 
 | Final evaluation | OpenAI with retrieval | OpenAI with full context |
 |---|---:|---:|

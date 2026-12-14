@@ -310,6 +310,10 @@ before scheduling another paid attempt.
 
 ## Compare the runs
 
+The [full-context follow-up](../reports/full-context-comparison.md#follow-up-k-sweep-and-full-context-repeat)
+records the repeated provider run and the offline comparison at \`k=3\`, \`4\`,
+and \`5\`.
+
 The [completed comparison report](../reports/openai-comparison.md) contains
 the scores, claim review, latency, and cost reservations.
 
