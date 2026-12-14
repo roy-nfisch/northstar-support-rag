@@ -151,7 +151,7 @@ For command options and exit codes, see the
 
 ## Evaluation results
 
-![Correct decisions out of 16. Frozen local baseline at K = 5 scored 6, Local with targeted wording 7 at each tested K, OpenAI with MiniLM retrieval 6, and the two OpenAI full-context runs 13 and 15.](docs/presentation/minilm-to-openai.svg)
+![Correct decisions out of 16. Frozen Local baseline 6, Local with targeted wording 7, and GPT-5.4 mini with retrieval 6, all at K = 5. The GPT-5.4 mini full-context runs scored 13 and 15. GPT-6.2 Sol scored 16 on one full-context run.](docs/presentation/minilm-to-openai.svg)
 
 The frozen baseline scored 6/16. Targeted wording recovered the HTTP 429
 answer. In a follow-up, Local gave the same answers at `k=3`, `4`, and `5`,
@@ -160,7 +160,8 @@ password-reset paragraph. With retrieval held fixed, a temporary wording
 change let that paragraph through and recovered the correct answer.
 
 The two OpenAI full-context runs sent safe passages from all ten documents and
-scored 13/16 and 15/16. See the [follow-up results](reports/full-context-comparison.md#follow-up-k-sweep-and-full-context-repeat)
+scored 13/16 and 15/16. A single GPT-6.2 Sol run with the same full context
+scored 16/16 on answer-or-refuse decisions. See the [follow-up results](reports/full-context-comparison.md#follow-up-k-sweep-and-full-context-repeat)
 for the test conditions and what the tests tell us about the applicability check.
 
 Use the [evaluation guide](docs/evaluation.md) to calibrate, freeze a

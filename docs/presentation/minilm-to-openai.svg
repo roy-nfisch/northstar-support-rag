@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="987" viewBox="0 0 1600 987" role="img" aria-labelledby="title description">
   <title id="title">From local MiniLM to OpenAI</title>
-  <desc id="description">Correct answer-or-refuse decisions on 16 final questions. The frozen Local baseline used K = 5, answered 3 and correctly refused 3, for 6 of 16. Local with targeted wording used K = 5, answered 4 and correctly refused 3, for 7 of 16. A separate K sweep returned the same answers at K = 3 and 4. OpenAI with MiniLM retrieval used K = 5, answered 3 and correctly refused 3, for 6 of 16. OpenAI with full context answered 10 and correctly refused 3 on the first run, for 13 of 16. Both full-context runs were zero-shot and used no retrieval K. On the repeat it answered 12 and correctly refused 3, for 15 of 16. Two runs are too few to say which score is typical.</desc>
+  <desc id="description">Correct answer-or-refuse decisions on 16 final questions. The frozen Local baseline used K = 5, answered 3 and correctly refused 3, for 6 of 16. Local with targeted wording used K = 5, answered 4 and correctly refused 3, for 7 of 16. GPT-5.4 mini with MiniLM retrieval used K = 5, answered 3 and correctly refused 3, for 6 of 16. GPT-5.4 mini with full context answered 10 and correctly refused 3 on the first run, for 13 of 16. Both full-context runs were zero-shot and used no retrieval K. On the repeat it answered 12 and correctly refused 3, for 15 of 16. Two mini runs are too few to say which score is typical. GPT-6.2 Sol with the same full context answered 13 and correctly refused 3, for 16 of 16 on one run.</desc>
 
-  <rect width="1600" height="900" fill="#ffffff"/>
+  <rect width="1600" height="987" fill="#ffffff"/>
   <g font-family="Inter, Arial, Helvetica, sans-serif" fill="#15243b">
     <text x="90" y="106" font-size="54" font-weight="700">From local MiniLM to OpenAI</text>
     <text x="92" y="157" font-size="27" fill="#42546a">Correct decisions on the same 16 final questions</text>
@@ -13,7 +13,7 @@
     <text x="573" y="220" font-size="23">Unsupported questions correctly abstained on</text>
 
     <!-- Each question is 52 units. The grid ends at 16 questions. -->
-    <path d="M518 269V735 M726 269V735 M934 269V735 M1142 269V735 M1350 269V735"
+    <path d="M518 269V823 M726 269V823 M934 269V823 M1142 269V823 M1350 269V823"
           fill="none" stroke="#d8e1eb" stroke-width="2"/>
 
     <g transform="translate(0 -10)">
@@ -29,7 +29,7 @@
 
     <g transform="translate(0 -35)">
       <text x="92" y="423" font-size="27" font-weight="700">Local + targeted wording</text>
-      <text x="92" y="455" font-size="21" fill="#42546a">K = 5. Same answers at K = 3 and 4.</text>
+      <text x="92" y="455" font-size="21" fill="#42546a">Extractive answers, K = 5</text>
       <path d="M518 401H1350V453H518Z" fill="#edf2f7"/>
       <path d="M518 401H726V453H518Z" fill="#155bc3"/>
       <path d="M726 401H882V453H726Z" fill="#08786f"/>
@@ -39,8 +39,8 @@
     </g>
 
     <g transform="translate(0 -60)">
-      <text x="92" y="536" font-size="27" font-weight="700">OpenAI + MiniLM retrieval</text>
-      <text x="92" y="568" font-size="21" fill="#42546a">GPT-5.4 mini, K = 5</text>
+      <text x="92" y="536" font-size="27" font-weight="700">GPT-5.4 mini + MiniLM</text>
+      <text x="92" y="568" font-size="21" fill="#42546a">Retrieval, K = 5</text>
       <path d="M518 514H1350V566H518Z" fill="#edf2f7"/>
       <path d="M518 514H674V566H518Z" fill="#155bc3"/>
       <path d="M674 514H830V566H674Z" fill="#08786f"/>
@@ -50,7 +50,7 @@
     </g>
 
     <g transform="translate(0 -85)">
-      <text x="92" y="649" font-size="27" font-weight="700">OpenAI + full context</text>
+      <text x="92" y="649" font-size="27" font-weight="700">GPT-5.4 mini + full context</text>
       <text x="92" y="681" font-size="21" fill="#42546a">Original run, zero-shot, no K</text>
       <path d="M518 627H1350V679H518Z" fill="#edf2f7"/>
       <path d="M518 627H1038V679H518Z" fill="#155bc3"/>
@@ -61,7 +61,7 @@
     </g>
 
     <g>
-      <text x="92" y="654" font-size="27" font-weight="700">OpenAI + full context</text>
+      <text x="92" y="654" font-size="27" font-weight="700">GPT-5.4 mini + full context</text>
       <text x="92" y="686" font-size="21" fill="#42546a">Repeat run, zero-shot, no K</text>
       <path d="M518 632H1350V684H518Z" fill="#edf2f7"/>
       <path d="M518 632H1142V684H518Z" fill="#155bc3"/>
@@ -71,16 +71,27 @@
       <text x="1377" y="668" font-size="28" font-weight="700">15 / 16</text>
     </g>
 
-    <path d="M518 735H1350" fill="none" stroke="#9aabbe" stroke-width="2"/>
-    <g fill="#42546a" text-anchor="middle" font-size="22">
-      <text x="518" y="769">0</text>
-      <text x="726" y="769">4</text>
-      <text x="934" y="769">8</text>
-      <text x="1142" y="769">12</text>
-      <text x="1350" y="769">16</text>
+    <g>
+      <text x="92" y="742" font-size="27" font-weight="700">GPT-6.2 Sol + full context</text>
+      <text x="92" y="774" font-size="21" fill="#42546a">One run, zero-shot, no K</text>
+      <path d="M518 720H1350V772H518Z" fill="#edf2f7"/>
+      <path d="M518 720H1194V772H518Z" fill="#155bc3"/>
+      <path d="M1194 720H1350V772H1194Z" fill="#08786f"/>
+      <text x="856" y="755" text-anchor="middle" font-size="24" font-weight="700" fill="#ffffff">13</text>
+      <text x="1272" y="755" text-anchor="middle" font-size="24" font-weight="700" fill="#ffffff">3</text>
+      <text x="1377" y="756" font-size="28" font-weight="700">16 / 16</text>
     </g>
 
-    <path d="M92 802H1508" fill="none" stroke="#d8e1eb" stroke-width="2"/>
-    <text x="92" y="849" font-size="23" fill="#42546a">Full context: 13/16 on the first run, 15/16 on the repeat. Two runs are too few to say which score is typical.</text>
+    <path d="M518 823H1350" fill="none" stroke="#9aabbe" stroke-width="2"/>
+    <g fill="#42546a" text-anchor="middle" font-size="22">
+      <text x="518" y="857">0</text>
+      <text x="726" y="857">4</text>
+      <text x="934" y="857">8</text>
+      <text x="1142" y="857">12</text>
+      <text x="1350" y="857">16</text>
+    </g>
+
+    <path d="M92 890H1508" fill="none" stroke="#d8e1eb" stroke-width="2"/>
+    <text x="92" y="937" font-size="23" fill="#42546a">GPT-5.4 mini full context: 13/16 and 15/16. Two runs are too few to say which score is typical.</text>
   </g>
 </svg>

@@ -130,3 +130,43 @@ returned answers cited their expected sources. The table scores answer versus
 refusal and does not give a new faithfulness score. The comparison with Local
 changes the evidence and generator together, so it cannot isolate the effect
 of the applicability check across the full set.
+
+
+## GPT-6.2 Sol full-context run
+
+We ran GPT-6.2 Sol once on the same 16 final questions and 21 safe paragraphs
+as the GPT-5.4 mini repeat. We used the same zero-shot instructions and
+1,024 completion-token limit, skipped MiniLM and the applicability check, and
+kept expected answers out of the requests.
+
+| Full-context run | Supported questions answered | Unsupported questions correctly refused | Correct decisions | OpenAI calls |
+| --- | ---: | ---: | ---: | ---: |
+| GPT-5.4 mini, original | 10/13 | 3/3 | 13/16 | 16 |
+| GPT-5.4 mini, repeat | 12/13 | 3/3 | 15/16 | 16 |
+| GPT-6.2 Sol | 13/13 | 3/3 | 16/16 | 16 |
+
+Sol answered q09, which both mini runs refused. It said to keep authentication
+tokens out of model prompts, including when debugging support requests. All
+13 answers passed the citation format and source-ID check. For q13, Sol gave
+the correct passport guidance and cited `account-mfa`, one of the two expected
+sources. The 16/16 score covers answer-or-refuse decisions. It does not
+establish full citation coverage or a typical score for Sol.
+
+The provider reported `gpt-6.2-sol`. The app reserved $0.401818 under the
+approved $0.41 ceiling.
+
+### Token use
+
+| Component | Per question | Across 16 questions |
+| --- | ---: | ---: |
+| Policy passages with source IDs (estimate) | 1,061 | 16,976 |
+| Question text (estimate) | 11.7 average (8–16) | 187 |
+| Instructions and message formatting (input remainder) | 98 average | 1,568 |
+| Total input (API count) | 1,170.7 average | 18,731 |
+| Total output, including refusals (API count) | 66.4 average | 1,062 |
+
+The 21 policy passages alone were about 829 tokens per request. Adding source
+IDs and the evidence JSON brought that to about 1,061. The 13 visible cited
+answers contained about 1,005 tokens in total. The API reports combined input
+and output totals. We estimated the component counts from the exact request
+and answer text with OpenAI's [`o200k_base` tokenizer](https://developers.openai.com/cookbook/examples/how_to_count_tokens_with_tiktoken).

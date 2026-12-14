@@ -139,7 +139,7 @@ original baseline. See the [saved-run workflow](../evaluation.md#open-a-saved-ru
 
 ## From local MiniLM to OpenAI
 
-![Correct decisions out of 16. Frozen local baseline at K = 5 scored 6, Local with targeted wording 7 at each tested K, OpenAI with MiniLM retrieval 6, and the two OpenAI full-context runs 13 and 15.](minilm-to-openai.svg)
+![Correct decisions out of 16. Frozen Local baseline 6, Local with targeted wording 7, and GPT-5.4 mini with retrieval 6, all at K = 5. The GPT-5.4 mini full-context runs scored 13 and 15. GPT-6.2 Sol scored 16 on one full-context run.](minilm-to-openai.svg)
 
 The [chart](minilm-to-openai.svg) keeps the original scores and shows the
 full-context repeat separately. The frozen Local baseline and original OpenAI
@@ -169,6 +169,12 @@ They skipped MiniLM and the applicability check, so retrieval K did not apply.
 **What to say on the slide:** “We observed 13/16 on the original full-context
 run and 15/16 on the repeat. The repeat answered two more supported questions.
 Two runs are too few to say which score is typical or why the answers changed.”
+
+**GPT-6.2 Sol:** With the same questions and passages, it scored **16/16** on
+answer-or-refuse decisions. It answered the authentication-token question that
+both GPT-5.4 mini runs refused. Present this as one observed run. In the
+passport question, Sol gave the right instruction but cited one of the two
+expected sources. [Sol result and citation notes](../../reports/full-context-comparison.md#gpt-62-sol-full-context-run)
 
 | Final evaluation | OpenAI with retrieval | OpenAI with full context |
 |---|---:|---:|
