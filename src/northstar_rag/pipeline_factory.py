@@ -12,12 +12,14 @@ from .settings import AnswerSettings, OpenAISettings
 
 
 def create_embedder(manifest: Path, cache: Path) -> MiniLM:
+    """Construct an embedder that validates and loads MiniLM on first use."""
     return MiniLM(manifest, cache)
 
 
 def create_pipeline(
     retriever: Retriever, *, openai: OpenAIGenerator | None = None
 ) -> RAGPipeline:
+    """Use local extraction unless the caller supplies an OpenAI generator."""
     if openai is None:
         return RAGPipeline(retriever)
     return RAGPipeline(retriever, openai, openai=openai.settings)
@@ -26,5 +28,6 @@ def create_pipeline(
 def prepare_openai_ask(
     retriever: Retriever, settings: OpenAISettings, stop: Event, deadline: float
 ) -> tuple[Callable[[str, AnswerSettings], Answer], OpenAIGenerator]:
+    """Return the live ask callable and its generator for attempts and reservations."""
     generator = OpenAIGenerator(settings, openshell_transport(), stop, deadline)
     return create_pipeline(retriever, openai=generator).ask, generator

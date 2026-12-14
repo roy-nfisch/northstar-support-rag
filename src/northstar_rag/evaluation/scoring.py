@@ -16,6 +16,7 @@ def _words(text: str) -> str:
 
 
 def score_case(case: EvaluationCase, actual: Answer, top_k: int) -> CaseScores:
+    """Score one answer against its labels and recorded evidence."""
     answered = actual.status == AnswerStatus.ANSWERED
     expected_status = (
         AnswerStatus.ABSTAINED if case.should_abstain else AnswerStatus.ANSWERED
@@ -63,6 +64,7 @@ def _metric(total: float, count: int) -> Metric:
 def summarize(
     results: Sequence[CaseResult], selected: Sequence[EvaluationCase]
 ) -> Metrics:
+    """Aggregate scores using each metric's eligible population."""
     supported = sum(not case.should_abstain for case in selected)
     ratings = [
         row.scores.faithfulness
