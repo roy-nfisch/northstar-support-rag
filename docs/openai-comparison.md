@@ -5,6 +5,10 @@ reference point. The comparison uses the supplied fictional support corpus
 and reviewed fixture questions. Free-form Ask defaults to local generation.
 Browser OpenAI access also supports one confirmed typed question.
 
+For an interactive demo, follow [Run OpenAI in the browser](#run-openai-in-the-browser).
+For the recorded results, read the [comparison report](../reports/openai-comparison.md).
+The CLI experiment and historical model information appear later in this guide.
+
 ## Where the API key goes
 
 Real OpenAI generation requires an OpenAI API key. Keep it in the OpenShell
@@ -69,8 +73,9 @@ from those inputs. The reservation ceiling is an application limit, not a
 provider invoice amount.
 
 Save the reviewed settings as `storage/openai-browser.json` in OpenShell.
-Start the loopback server with its existing pinned index and the attached
-OpenShell provider placeholder.
+Stop an existing server on port 8000, then start the loopback server with its
+pinned index and attached OpenShell provider placeholder. The command below
+enables the browser option. Spending starts only after confirmation in the UI.
 
 ```sh
 mkdir -p storage/reports/evaluations
@@ -115,9 +120,6 @@ without a provider credential, paste its run ID in **Saved run ID** and click
 ## Store the key on the trusted Mac
 
 Use Bash in Mac Terminal after the profile and dummy checks above are approved.
-Copy the reviewed profile from OpenShell. Import it only if it is absent, and
-inspect any existing provider before changing it.
-
 ```bash
 (
   set -eu
@@ -211,10 +213,10 @@ it. The opt-in is scoped to the command. In these examples,
 `uv --offline` keeps dependency resolution offline. The enabled application
 still makes its approved provider request.
 
-For the approved one-question connection check, set `max_requests` to `1`. This selects the
-duplicate-payment question from the reviewed calibration file. The published
-`gpt-6.2-sol` ID is supported for this one-question connection check. The trace
-records the returned model ID. The Sol ID is limited to this check.
+For the approved connection check, set `max_requests` to `1`. The
+`--question-id cal01` argument below selects the duplicate-payment case from
+the reviewed calibration file. The `gpt-6.2-sol` alias is restricted to this
+one-question check. The trace records the returned model ID.
 
 ```sh
 NORTHSTAR_ENABLE_OPENAI=1 uv run --offline --locked --no-sync \
@@ -224,9 +226,11 @@ NORTHSTAR_ENABLE_OPENAI=1 uv run --offline --locked --no-sync \
 
 ### Replay the published final settings
 
-Get approval for the new paid run first. With the original index or an
-identical rebuild, use the shipped snapshot ID and comparison settings
-below. The existing snapshot is ready to use.
+Get approval for the new paid run first. The shipped snapshot below belongs to
+checkout `5b59fb1` and the published index or an identical rebuild. Use that
+historical source for a replay of the original experiment. Current answering
+source, including edited docstrings, needs a [new freeze](#freeze-new-settings)
+before a final run. All CLI operations below require the app stopped.
 
 ```sh
 rag_live_config='config/openai-comparison.json'
@@ -250,9 +254,16 @@ uv run --offline --locked --no-sync python -m northstar_rag freeze \
   --live-config "$rag_live_config"
 ```
 
-Use the printed ID and the same draft path in the final command above.
-If the snapshot already exists, `freeze` refuses to overwrite it. Use its
-filename without `.json` as the configuration ID.
+Replace `FROZEN_ID_FROM_FREEZE` with the printed ID and run the final set
+with the same approved draft path. If the snapshot already exists, use its
+filename under `config/frozen/openai/` without `.json`.
+
+```sh
+rag_live_id='FROZEN_ID_FROM_FREEZE'
+NORTHSTAR_ENABLE_OPENAI=1 uv run --offline --locked --no-sync \
+  python -m northstar_rag evaluate --set final --configuration-id "$rag_live_id" \
+  --live-config "$rag_live_config"
+```
 
 ### Rerun after a failure
 
@@ -284,12 +295,13 @@ for the model-list endpoint.
 
 ## Model for the comparison
 
-Use `gpt-5.4-mini` for the six calibration questions and the 16 final
-questions. The project key listed that ID, and the dated
-`gpt-5.4-mini-2026-03-17` request returned `403 model_not_found`.
-At standard short-context rates, the mini model costs $0.75 per million
-input tokens and $4.50 per million output tokens. See the
-[model and pricing reference](https://developers.openai.com/api/docs/models/gpt-5.4-mini).
+The recorded comparison used `gpt-5.4-mini` for six calibration questions and
+16 final questions. The project key listed that alias, while a request for
+`gpt-5.4-mini-2026-03-17` returned `403 model_not_found`.
+The recorded pricing assumptions were $0.75 per million input tokens and $4.50
+per million output tokens. Verify model access and current rates before approving
+another run. The [model reference](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+provides provider details.
 
 The freeze records the requested alias, retrieval index, and answering
 settings. The saved trace also records the model ID returned by OpenAI.
@@ -298,8 +310,9 @@ record of this run. An alias alone cannot pin the provider’s model version.
 
 The [reviewed comparison settings](../config/openai-comparison.json) record
 the model, token limit, and pricing assumptions. Use this same file for
-calibration, freeze, and final evaluation. The approved $0.50 total covers
-one six-question calibration and one 16-question final run with no retries.
+calibration, freeze, and final evaluation when reproducing those settings.
+The original $0.50 approval covered one six-question calibration and one
+16-question final run with no retries. Agree a new ceiling for another run.
 With this configuration, the conservative local reservation across both
 sets is at most $0.388608. The request explicitly selects Standard
 processing. Actual charges depend on provider usage. The comparison uses

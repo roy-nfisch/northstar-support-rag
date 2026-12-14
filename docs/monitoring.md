@@ -111,17 +111,25 @@ python3 storage/monitoring-native/start.py
 ```
 
 The launcher binds both services to VM loopback and checks that Prometheus can
-scrape the app. Open a terminal on the trusted host and forward VM ports 9090
-and 3000 through the direct SSH connection. Use the same alias as for the app
-port in the [API guide](api.md#run-in-openshell). The example uses `rag-workspace`.
+scrape the app.
+
+### Open the SSH tunnel
+
+In **Mac Terminal**, open a tunnel for the app, Prometheus, and Grafana. Use the
+direct SSH alias configured in the [OpenShell setup guide](openshell.md#host-vs-code).
+The example uses `rag-workspace`. If the app tunnel is already open, omit the
+8000 forwarding line.
 
 ```sh
 ssh -N -o ForwardAgent=no -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:8000:127.0.0.1:8000 \
   -L 127.0.0.1:9090:127.0.0.1:9090 \
   -L 127.0.0.1:3000:127.0.0.1:3000 \
   rag-workspace
 ```
 
+Leave the terminal open while using the services. Press Ctrl-C to close the
+tunnel. The VM services keep running. Open [Northstar](http://127.0.0.1:8000/).
 Check for **UP** in [Prometheus Targets](http://127.0.0.1:9090/targets). Sign in
 to [Grafana](http://127.0.0.1:3000/) as `admin` and open **Northstar runtime**.
 View the initial Grafana password privately in a VM terminal with
