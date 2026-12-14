@@ -22,12 +22,14 @@ class OpenAIAttemptClaimed(RuntimeError):
     """The operator-approved browser attempt has already been claimed."""
 
     def __init__(self, run_id: str | None = None) -> None:
+        """Attach an optional saved evaluation ID to the consumed-reservation error."""
         super().__init__("The shared OpenAI reservation has already been used.")
         self.run_id = run_id
 
 
 class OpenAIBrowser:
     def __init__(self, evaluator: Evaluator, run_dir: Path) -> None:
+        """Validate the approved preview and locate any existing persistent attempt claim."""
         if evaluator.openai is None:
             raise ValueError("Browser OpenAI access requires OpenAI settings")
         self.evaluator = evaluator
@@ -41,9 +43,11 @@ class OpenAIBrowser:
 
     @property
     def supports_ask(self) -> bool:
+        """Whether the selected model permits typed questions as well as fixed evaluation."""
         return self._settings.model != SOL_CONNECTION_CHECK_MODEL
 
     def status(self) -> OpenAIBrowserStatus:
+        """Read the durable claim or return the available preview without spending it."""
         try:
             claim = self._claim_file.read_text(encoding="ascii")
         except FileNotFoundError:
@@ -67,12 +71,30 @@ class OpenAIBrowser:
     def _claim(self, marker: str) -> None:
         # Keep the reservation even if the worker dies or the provider outcome
         # is ambiguous. A typed question never becomes part of this marker.
+        """Atomically consume the shared attempt, raising OpenAIAttemptClaimed on replay."""
         try:
             publish(self._claim_file, marker.encode("ascii"))
         except FileExistsError:
             raise OpenAIAttemptClaimed(self.status().run_id) from None
 
     def ask(self, question: str, stop: Event, timeout: float) -> Answer:
+        """Claim the shared attempt and generate from locally retrieved evidence.
+
+        Args:
+            question: User text already confirmed by the same-origin API request.
+            stop: Cooperative cancellation event passed to the provider generator.
+            timeout: Seconds allowed from the start of this operation.
+
+        Returns:
+            The pipeline outcome. Typed questions are not saved as evaluation reports.
+
+        Raises:
+            ConfigurationError: The approved index or live setup is unavailable.
+            OpenAIAttemptClaimed: A previous operation already consumed the attempt.
+
+        A successful claim remains consumed even if evidence checks abstain or the
+        provider fails. HTTP confirmation and origin checks belong to the caller.
+        """
         deadline = monotonic() + timeout
         self.evaluator.validate_live_index()
         prepare = self.evaluator.prepare_live_ask
@@ -83,6 +105,7 @@ class OpenAIBrowser:
         return ask(question, LIVE_ANSWER_SETTINGS)
 
     def run(self, stop: Event, run_id: UUID) -> EvaluationRun:
+        """Claim the shared attempt and persist the fixed calibration evaluation."""
         self._claim(run_id.hex)
         return self.evaluator.run(
             EvaluationRequest(case_set="calibration", configuration_id="draft"),

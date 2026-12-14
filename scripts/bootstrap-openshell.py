@@ -33,10 +33,12 @@ codex --version
 
 
 def run(args):
+    """Return checked command output with a ten-minute timeout, propagating failures."""
     return subprocess.run(args, check=True, text=True, capture_output=True, timeout=600).stdout
 
 
 def config(path):
+    """Validate the runtime JSON and resolve its policy relative to the config file."""
     data = json.loads(path.read_text())
     expected = {"gateway", "workspace", "sandbox", "image", "policy"}
     if not isinstance(data, dict) or set(data) != expected or any(not isinstance(v, str) or not v for v in data.values()):
@@ -54,6 +56,7 @@ def config(path):
 
 
 def main(argv=None):
+    """Plan, create or check the configured sandbox, returning zero on success."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("plan", "create", "check"), nargs="?", default="plan")
     parser.add_argument("--config", type=Path, default=ROOT / "config/openshell/runtime.json")

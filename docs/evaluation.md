@@ -46,7 +46,29 @@ uv run --offline --locked --no-sync python -m northstar_rag evaluate \
 The evaluator checks the index, configuration, and answering source against
 the snapshot. To compare an updated pipeline, keep the same index and
 settings, freeze the updated configuration, and run the same final set with
-its new ID. Cite the published report for the original baseline.
+its new ID. Source fingerprints include comments and docstrings, so documentation
+edits in the answering modules also require a new snapshot. Cite the published
+report for the original baseline.
+
+For the updated checkout, freeze the current source and use the ID printed by
+that command. If the identical snapshot already exists, use its existing filename
+without `.json`. Run these commands from the project root in OpenShell with the
+server stopped and the offline flags above set.
+
+```sh
+uv run --offline --locked --no-sync python -m northstar_rag freeze
+```
+
+Replace `FROZEN_ID_FROM_FREEZE` with the printed ID, then run:
+
+```sh
+rag_frozen_id='FROZEN_ID_FROM_FREEZE'
+uv run --offline --locked --no-sync python -m northstar_rag evaluate \
+  --set final --configuration-id "$rag_frozen_id"
+```
+
+A fresh report directory records its own first completed final run. Keep the
+published baseline report and original traces when comparing later results.
 
 ## Open a saved run
 

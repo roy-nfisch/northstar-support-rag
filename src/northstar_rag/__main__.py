@@ -33,6 +33,7 @@ _LOG = logging.getLogger(__name__)
 def _ask(
     args: argparse.Namespace, corpus: Path, sources: frozenset[str]
 ) -> None:
+    """Print a local answer as JSON and exit nonzero for invalid input or errors."""
     started = perf_counter()
     if question_text(args.question) is None:
         result = Answer(
@@ -68,6 +69,7 @@ def _ask(
 
 
 def _build_parser() -> argparse.ArgumentParser:
+    """Build the CLI parser without loading an index or starting any service."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "operation",
@@ -135,6 +137,7 @@ def _run_index_command(
     required_sources: frozenset[str],
     parser: argparse.ArgumentParser,
 ) -> None:
+    """Execute maintenance or evaluation and print the resulting JSON."""
     try:
         live = OpenAISettings.load(args.live_config) if args.live_config else None
         model = create_embedder(args.manifest, args.model_cache)
@@ -192,6 +195,7 @@ def _serve(
     required_sources: frozenset[str],
     parser: argparse.ArgumentParser,
 ) -> None:
+    """Validate server settings and run one API worker owning the local index."""
     try:
         settings = ServerSettings(
             host=args.host,
@@ -223,6 +227,7 @@ def _serve(
 
 
 def main() -> None:
+    """Parse CLI arguments, validate operation-specific options and dispatch the command."""
     parser = _build_parser()
     args = parser.parse_intermixed_args()
     if args.operation != "ask" and args.question is not None:

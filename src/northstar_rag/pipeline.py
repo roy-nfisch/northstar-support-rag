@@ -68,6 +68,7 @@ class Answer:
 
 
 def question_text(question: str) -> str | None:
+    """Normalize question whitespace, returning None for invalid or oversized input."""
     if not isinstance(question, str) or len(question) > MAX_QUESTION_CHARS:
         return None
     return " ".join(question.split()) or None
@@ -76,6 +77,7 @@ def question_text(question: str) -> str | None:
 def _matching_candidates(
     query: str, settings: AnswerSettings, trace: AnswerTrace
 ) -> tuple[tuple[SearchHit, ...], list[EvidenceEvent]]:
+    """Filter ranked hits and record accepted IDs and reasons for omissions."""
     accepted = []
     omitted = []
     for hit in trace.ranked_safe:
@@ -104,6 +106,7 @@ def _matching_candidates(
 def _pack_evidence(
     query: str, settings: AnswerSettings, matching: Sequence[SearchHit]
 ) -> tuple[tuple[SearchHit, ...], list[EvidenceEvent]]:
+    """Pack complete hits in rank order within context and output character budgets."""
     context_remaining = (
         settings.context_chars
         - settings.output_chars
@@ -132,6 +135,7 @@ def _pack_evidence(
 def _prepare_evidence(
     query: str, settings: AnswerSettings, trace: AnswerTrace
 ) -> Answer | None:
+    """Populate the evidence trace or return an abstention before generation."""
     started = perf_counter()
     matching, omitted = _matching_candidates(query, settings, trace)
     if not matching:
@@ -165,6 +169,16 @@ class RAGPipeline:
         *,
         openai: OpenAISettings | None = None,
     ) -> None:
+        """Bind the retriever and select local extraction or a supplied generator.
+
+        Args:
+            retriever: Index operations used to validate inputs and rank chunks.
+            generator: Optional callable receiving only the accepted question and evidence.
+            openai: Provider settings selecting live validation and configuration identity.
+
+        Raises:
+            ValueError: Live settings are supplied without a generator.
+        """
         if openai is not None and generator is None:
             raise ValueError("Live mode requires its OpenAI generator")
         self._retriever = retriever
@@ -174,6 +188,7 @@ class RAGPipeline:
     def _retrieve(
         self, question: str, top_k: int
     ) -> tuple[tuple[SearchHit, ...], tuple[EvidenceEvent, ...], int]:
+        """Overfetch until safety filtering yields top_k hits or candidates run out."""
         count = self._retriever.chunk_count
         limit = min(count, 2 * top_k)
         while limit:
@@ -195,6 +210,7 @@ class RAGPipeline:
     def _prepare_retrieval(
         self, query: str, settings: AnswerSettings, trace: AnswerTrace
     ) -> Answer | None:
+        """Validate and retrieve into the trace, returning any terminal outcome."""
         started = perf_counter()
         try:
             fingerprint = self._retriever.validate_current()
@@ -247,6 +263,7 @@ class RAGPipeline:
     def _generate_answer(
         self, query: str, output_chars: int, trace: AnswerTrace
     ) -> Answer:
+        """Generate from passed evidence and map errors or invalid citations to outcomes."""
         started = perf_counter()
         try:
             answer = self._generator(query, trace.passed_evidence)
@@ -281,6 +298,17 @@ class RAGPipeline:
         )
 
     def ask(self, question: str, settings: AnswerSettings) -> Answer:
+        """Answer a question using the validated index and applicable evidence.
+
+        Args:
+            question: User text subject to character and encoder token limits.
+            settings: Retrieval, applicability, context and output limits for this call.
+
+        Returns:
+            An Answer containing the outcome, evidence trace and timings. Invalid
+            input, retrieval failures and generator failures are represented as
+            outcomes. Evidence rejected by the gates never reaches generation.
+        """
         started = perf_counter()
         trace = AnswerTrace()
         try:

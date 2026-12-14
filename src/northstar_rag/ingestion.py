@@ -45,13 +45,27 @@ class Chunk:
 
     @property
     def encoder_input(self) -> str:
+        """The document title and chunk body sent together to the encoder."""
         return f"{self.title}\n\n{self.text}"
 
 
 def load_documents(
     corpus: Path, *, required_sources: frozenset[str] = frozenset()
 ) -> list[Document]:
-    """Read sources in filename order without changing their bytes on disk."""
+    """Read Markdown sources in filename order and hash their original bytes.
+
+    Args:
+        corpus: Directory containing UTF-8 Markdown files with H1 titles.
+        required_sources: File stems that must be present.
+
+    Returns:
+        Documents with source IDs, titles, nonempty paragraphs and byte hashes.
+        The files on disk are preserved.
+
+    Raises:
+        ValueError: Sources are missing, malformed or empty.
+        OSError: A source cannot be read.
+    """
     paths = sorted(corpus.glob("*.md"))
     missing = required_sources.difference(path.stem for path in paths)
     if missing:
@@ -96,6 +110,7 @@ def load_documents(
 def _last_fitting_boundary(
     text: str, boundaries: Iterator[int], fits: Callable[[str], bool]
 ) -> int:
+    """Return the last boundary before the first span that fails the fit check."""
     last = 0
     for end in boundaries:
         if not fits(text[:end]):
@@ -135,9 +150,23 @@ def chunk_document(
     token_count: Callable[[str], int],
     limit: int = TOKEN_LIMIT,
 ) -> Iterator[Chunk]:
-    """Emit non-overlapping chunks with one-based source positions."""
+    """Yield non-overlapping chunks that fit the encoder's input budget.
+
+    Args:
+        document: Source record whose paragraph boundaries should be preserved.
+        token_count: Token counter including any encoder special tokens.
+        limit: Maximum tokens for the title and body together.
+
+    Yields:
+        Chunks with one-based source positions, paragraph numbers and part numbers.
+        Oversized paragraphs split at sentence, word or character boundaries.
+
+    Raises:
+        ValueError: The title leaves no room for a body span.
+    """
 
     def fits(text: str) -> bool:
+        """Check the title and candidate body against the encoder token budget."""
         return token_count(f"{document.title}\n\n{text}") <= limit
 
     position = 0

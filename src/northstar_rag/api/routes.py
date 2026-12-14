@@ -65,6 +65,7 @@ _ANSWER_CODES = {
 
 class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str) -> None:
+        """Store an HTTP status and bounded error detail with caching disabled."""
         super().__init__(code)
         self.status = status
         self.detail = ErrorDetail(code=code, message=message)
@@ -72,6 +73,7 @@ class ApiError(Exception):
 
 
 def _error_response(error: ApiError) -> JSONResponse:
+    """Serialize a safe API error without exposing exception internals."""
     body = ErrorResponse(error=error.detail)
     return JSONResponse(
         body.model_dump(mode="json"),
@@ -82,15 +84,18 @@ def _error_response(error: ApiError) -> JSONResponse:
 
 class _SafeServerErrors:
     def __init__(self, app: ASGIApp) -> None:
+        """Wrap an ASGI application with bounded server-error responses."""
         self._app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Hide unexpected HTTP errors unless response streaming has already begun."""
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
         started = False
 
         async def send_response(message: Message) -> None:
+            """Track response-start messages before forwarding them."""
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
@@ -109,24 +114,28 @@ class _SafeServerErrors:
 
 
 async def _api_error(_request: Request, error: ApiError) -> JSONResponse:
+    """Return the bounded error response selected by the request handler."""
     return _error_response(error)
 
 
 async def _invalid_request(
     _request: Request, _error: RequestValidationError
 ) -> JSONResponse:
+    """Return a generic validation error without echoing request contents."""
     return _error_response(ApiError(422, "invalid_request", "Invalid request."))
 
 
 async def _invalid_response(
     _request: Request, _error: ResponseValidationError
 ) -> JSONResponse:
+    """Hide invalid server output behind a generic HTTP 500 response."""
     return _error_response(
         ApiError(500, "invalid_response", "The result could not be displayed.")
     )
 
 
 async def _http_error(_request: Request, error: HTTPException) -> JSONResponse:
+    """Map HTTP errors to safe messages while preserving any Allow header."""
     code, message = {
         404: ("not_found", "Resource not found."),
         405: ("method_not_allowed", "Method not allowed."),
@@ -138,6 +147,7 @@ async def _http_error(_request: Request, error: HTTPException) -> JSONResponse:
 
 
 def _runtime(request: Request) -> LocalRuntime:
+    """Return the app runtime or raise a service-unavailable API error."""
     runtime: LocalRuntime | None = request.app.state.runtime
     if runtime is None:
         raise ApiError(503, "not_ready", "The local index is unavailable.")
@@ -145,6 +155,7 @@ def _runtime(request: Request) -> LocalRuntime:
 
 
 def _load_cases(case_dir: Path, case_set: str) -> tuple[EvaluationCase, ...]:
+    """Read a known, nonempty case set and reject invalid or duplicate records."""
     filename = _CASE_FILES.get(case_set)
     if filename is None:
         raise ApiError(404, "unknown_case_set", "Unknown case set.")
@@ -164,6 +175,7 @@ def _load_cases(case_dir: Path, case_set: str) -> tuple[EvaluationCase, ...]:
 
 
 async def _read_body[T: BaseModel](request: Request, model: type[T]) -> T:
+    """Read bounded JSON into the requested model or raise a safe API error."""
     content_type = request.headers.get("content-type", "").split(";", 1)[0]
     if content_type.strip().lower() != "application/json":
         raise ApiError(415, "expected_json", "Send a JSON request body.")
@@ -186,6 +198,7 @@ async def _read_body[T: BaseModel](request: Request, model: type[T]) -> T:
 
 
 async def _wait_for_disconnect(request: Request) -> None:
+    """Wait for the ASGI receive stream to report an HTTP disconnect."""
     while (await request.receive())["type"] != "http.disconnect":
         pass
 
@@ -193,6 +206,12 @@ async def _wait_for_disconnect(request: Request) -> None:
 async def _await_work[T](
     request: Request, action: Callable[[Event], T], timeout: float, operation: str
 ) -> T:
+    """Await one blocking operation while watching timeout and client disconnect.
+
+    The execution slot stays held until the worker finishes even if this caller
+    stops waiting. Translate worker, configuration and reservation errors into
+    bounded API errors, and signal cancellation through the slot's stop event.
+    """
     slot: ExecutionSlot = request.app.state.execution_slot
     work = asyncio.create_task(slot.run(action))
     disconnect = asyncio.create_task(_wait_for_disconnect(request))
@@ -233,6 +252,7 @@ async def _await_work[T](
 
 @_ROUTES.get("/", include_in_schema=False)
 async def home() -> FileResponse:
+    """Serve the bundled HTML page with restrictive content and framing headers."""
     return FileResponse(
         _WEB / "index.html",
         headers={
@@ -247,6 +267,7 @@ async def home() -> FileResponse:
 
 @_ROUTES.get("/health", responses={503: {"model": ErrorResponse}})
 async def health(request: Request) -> HealthResponse:
+    """Report local readiness or return HTTP 503 when inputs are unavailable."""
     if not _runtime(request).ready:
         raise ApiError(503, "not_ready", "The local index or settings are unavailable.")
     return HealthResponse()
@@ -254,6 +275,7 @@ async def health(request: Request) -> HealthResponse:
 
 @_ROUTES.get("/index", responses={503: {"model": ErrorResponse}})
 async def inspect_index(request: Request) -> IndexResponse:
+    """Return the cached index summary without opening or rebuilding another index."""
     return _runtime(request).index_summary
 
 
@@ -269,6 +291,7 @@ async def random_question(
     request: Request,
     case_set: Annotated[str, Query(alias="set", max_length=32)] = "calibration",
 ) -> RandomQuestion:
+    """Choose a calibration or supplemental example without generating an answer."""
     if case_set == "final":
         raise ApiError(404, "unknown_case_set", "Unknown random question set.")
     cases = await asyncio.to_thread(
@@ -290,6 +313,7 @@ async def evaluation_cases(
     request: Request,
     case_set: Annotated[str, Query(alias="set", max_length=32)] = "calibration",
 ) -> CasesResponse:
+    """Return case labels for inspection, including explicit final-set selection."""
     cases = await asyncio.to_thread(
         _load_cases, request.app.state.settings.case_dir, case_set
     )
@@ -317,6 +341,7 @@ async def evaluation_cases(
     },
 )
 async def ask_question(request: Request, response: Response) -> AnswerResponse:
+    """Answer a JSON question locally through the shared execution slot."""
     started = perf_counter()
     if request.query_params:
         raise ApiError(
@@ -340,6 +365,7 @@ async def ask_question(request: Request, response: Response) -> AnswerResponse:
 def _answer_response(
     question: str, result: Answer, response: Response, started: float
 ) -> AnswerResponse:
+    """Map a pipeline outcome to HTTP status, trace and server elapsed time."""
     response.status_code = _ANSWER_CODES.get(result.status, 200)
     response.headers["Cache-Control"] = "no-store"
     return AnswerResponse(
@@ -368,6 +394,7 @@ def _answer_response(
     },
 )
 async def evaluate(request: Request, response: Response) -> EvaluationRun:
+    """Run local evaluation through the shared slot and link its persisted report."""
     if request.query_params:
         raise ApiError(
             422, "unexpected_query_parameters", "Send the selection in the JSON body."
@@ -395,6 +422,7 @@ async def evaluate(request: Request, response: Response) -> EvaluationRun:
 
 
 def _verify_openai_origin(request: Request, *, require_origin: bool = True) -> None:
+    """Require a loopback Host and, when supplied or required, a matching Origin."""
     settings: ServerSettings = request.app.state.settings
     port = "" if settings.port == 80 else f":{settings.port}"
     hosts = {f"{host}{port}" for host in ("127.0.0.1", "localhost", "[::1]")}
@@ -409,6 +437,7 @@ def _verify_openai_origin(request: Request, *, require_origin: bool = True) -> N
 
 @_ROUTES.get("/evaluation/openai")
 async def openai_browser_status(request: Request, response: Response) -> OpenAIBrowserStatus:
+    """Preview OpenAI availability without claiming the shared attempt."""
     runtime: LocalRuntime | None = request.app.state.runtime
     response.headers["Cache-Control"] = "no-store"
     if runtime is None or runtime.openai_browser is None:
@@ -418,6 +447,7 @@ async def openai_browser_status(request: Request, response: Response) -> OpenAIB
 
 
 def _confirmed_openai(request: Request, confirmation_id: str) -> OpenAIBrowser:
+    """Require an enabled browser provider and its current confirmation identifier."""
     browser_openai = _runtime(request).openai_browser
     if browser_openai is None:
         raise ApiError(503, "openai_unavailable", "OpenAI is unavailable in the browser.")
@@ -451,6 +481,7 @@ def _confirmed_openai(request: Request, confirmation_id: str) -> OpenAIBrowser:
     },
 )
 async def ask_openai_question(request: Request, response: Response) -> AnswerResponse:
+    """Validate same-origin confirmation and consume one attempt for a typed question."""
     started = perf_counter()
     _verify_openai_origin(request)
     if request.query_params:
@@ -488,6 +519,7 @@ async def ask_openai_question(request: Request, response: Response) -> AnswerRes
     },
 )
 async def run_openai_evaluation(request: Request, response: Response) -> EvaluationRun:
+    """Validate same-origin confirmation and persist the fixed live evaluation."""
     _verify_openai_origin(request)
     if request.query_params:
         raise ApiError(422, "unexpected_query_parameters", "Send the confirmation in JSON.")
@@ -513,6 +545,7 @@ async def run_openai_evaluation(request: Request, response: Response) -> Evaluat
 
 @_ROUTES.get("/evaluations/{run_id}", responses={404: {"model": ErrorResponse}})
 async def saved_evaluation(run_id: RunId, request: Request) -> EvaluationRun:
+    """Read an existing report by run ID without starting any evaluation."""
     try:
         return await asyncio.to_thread(
             load_run, request.app.state.settings.run_dir, run_id
@@ -531,11 +564,22 @@ def create_app(
         [Sequence[EvaluationCase]], EvaluationCase
     ] = random.choice,
 ) -> FastAPI:
-    """Build the app with one index owner and one nonqueued execution slot."""
+    """Build the API and UI with one index owner and one nonqueued work slot.
+
+    Args:
+        settings: Server configuration, defaulting to project-local paths.
+        runtime_factory: Context manager used to acquire and release index ownership.
+        choose_question: Selector for examples, injectable for deterministic tests.
+
+    Returns:
+        A FastAPI application. Runtime setup occurs during lifespan startup,
+        and shutdown signals pending work before releasing owned resources.
+    """
     settings = settings or ServerSettings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        """Acquire runtime ownership and release it after pending worker shutdown."""
         loop = asyncio.get_running_loop()
         executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="northstar-index"
