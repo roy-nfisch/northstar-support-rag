@@ -130,11 +130,6 @@ For the host browser connection and API behavior, follow the
 The [monitoring guide](docs/monitoring.md) shows how to start Prometheus and
 Grafana for either run option.
 
-Use the [evaluation guide](docs/evaluation.md) to calibrate, freeze a
-configuration, and review saved results. The [baseline report](reports/evaluation_report.md)
-records the first frozen final run. See the [OpenAI comparison guide](docs/openai-comparison.md)
-for the optional experiment and its approval steps.
-
 ## Ask a support question
 
 Stop the server before using the same index from the CLI. From the project root
@@ -153,6 +148,19 @@ Answering uses the settings in `config/calibration.json`. The ADR explains
 [evidence selection and answer length](docs/adr/001-rag-pipeline.md#local-answering-limits).
 For command options and exit codes, see the
 [CLI reference in the ADR](docs/adr/001-rag-pipeline.md#local-cli-reference).
+
+## Evaluation results
+
+![Correct decisions out of 16. MiniLM baseline 6, MiniLM with targeted wording 7, OpenAI with MiniLM retrieval 6, and OpenAI with full context 13.](docs/presentation/minilm-to-openai.svg)
+
+The two local runs used the same MiniLM rankings. Targeted wording recovered
+the HTTP 429 answer. The OpenAI retrieval run used the original wording
+check, and the full-context run sent safe excerpts from all ten documents.
+
+Use the [evaluation guide](docs/evaluation.md) to calibrate, freeze a
+configuration, and review saved results. The [baseline report](reports/evaluation_report.md)
+records the first frozen final run. See the [OpenAI comparison guide](docs/openai-comparison.md)
+for the optional experiment and its approval steps.
 
 ## Run the checks
 
