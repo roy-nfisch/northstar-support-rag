@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from threading import Event
 
 from ..embedding import MiniLM
+from ..evaluation import Evaluator
 from ..generation import contains_unsafe_content
 from ..index import open_index
 from ..pipeline import Answer, AnswerStatus, AnswerTrace, RAGPipeline
@@ -26,14 +27,18 @@ class ExecutionSlot:
         self._executor = executor
         self._active: asyncio.Future | None = None
         self._closing = False
+        self._stop: Event | None = None
 
     def close(self) -> None:
         self._closing = True
+        if self._stop is not None:
+            self._stop.set()
 
     async def run[T](self, work: Callable[[Event], T]) -> T:
         if self._closing or (self._active is not None and not self._active.done()):
             raise Busy
         stop = Event()
+        self._stop = stop
         worker = asyncio.get_running_loop().run_in_executor(self._executor, work, stop)
         self._active = worker
         # Observe worker failures after a caller disconnects.
@@ -54,10 +59,14 @@ def _observe_failure(worker: asyncio.Future) -> None:
 
 class LocalRuntime:
     def __init__(
-        self, ask: Callable[[str], Answer], index_summary: IndexResponse
+        self,
+        ask: Callable[[str], Answer],
+        index_summary: IndexResponse,
+        evaluator: Evaluator | None = None,
     ) -> None:
         self._ask = ask
         self.index_summary = index_summary
+        self.evaluator = evaluator
         self._ready = Event()
         self._ready.set()
 
@@ -108,4 +117,13 @@ def open_runtime(settings: ServerSettings) -> Iterator[LocalRuntime]:
                 )
             return pipeline.ask(question, snapshot)
 
-        yield LocalRuntime(ask, summary)
+        evaluator = Evaluator(
+            pipeline.ask,
+            index.evaluation_identity,
+            settings_path=settings.answer_settings,
+            frozen_dir=settings.frozen_dir,
+            run_dir=settings.run_dir,
+            case_dir=settings.case_dir,
+            timeout_seconds=settings.evaluation_timeout_seconds,
+        )
+        yield LocalRuntime(ask, summary, evaluator)

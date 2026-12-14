@@ -124,6 +124,10 @@ For the host browser connection and API behavior, follow the
 The [monitoring guide](docs/monitoring.md) shows how to start Prometheus and
 Grafana for either run option.
 
+Use the [evaluation guide](docs/evaluation.md) to calibrate, freeze a
+configuration, and review saved results. The [baseline report](reports/evaluation_report.md)
+records the first frozen final run.
+
 ## Ask a support question
 
 Stop the server before using the same index from the CLI. From the project root
@@ -138,8 +142,8 @@ The command returns JSON with a cited answer or a reason it could not answer,
 along with the evidence used. This example returns the duplicate-payment policy
 with `[billing-refunds]`.
 
-Answering uses the settings in `config/calibration.json`. Read how they control
-[evidence selection and answer length](docs/presentation/retrieval-decisions.md#local-answering).
+Answering uses the settings in `config/calibration.json`. The ADR explains
+[evidence selection and answer length](docs/adr/001-rag-pipeline.md#local-answering-limits).
 For command options and exit codes, see the
 [CLI reference in the ADR](docs/adr/001-rag-pipeline.md#local-cli-reference).
 
@@ -151,7 +155,7 @@ fast unit suite. `--inexact` keeps the CPU dependencies already installed there.
 ```sh
 uv tool run --from ruff==0.17.7 ruff check src scripts tests
 uv run --locked --only-dev --inexact pytest -m unit \
-  --ignore=tests/retrieval/test_local_index.py --ignore=tests/api
+  --ignore=tests/retrieval/test_local_index.py --ignore=tests/api --ignore=tests/evaluation
 ```
 
 For the offline CPU and Qdrant integration tests, use the staged model snapshot.
@@ -164,7 +168,7 @@ HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 \
   tests/bootstrap/test_model_cache.py tests/retrieval
 HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 \
   RAG_MODEL_CACHE="$PWD/storage/models/minilm/$revision" \
-  uv run --locked --no-sync pytest -m 'unit or integration' tests/api
+  uv run --locked --no-sync pytest -m 'unit or integration' tests/api tests/evaluation
 ```
 
 The offline smoke test checks that a paraphrase finds the required evidence,

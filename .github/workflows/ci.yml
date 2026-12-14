@@ -25,7 +25,7 @@ jobs:
       - name: Lint Python
         run: uv tool run --from ruff==0.17.7 ruff check src scripts tests
       - name: Run unit tests
-        run: uv run --locked --only-dev pytest -m unit --ignore=tests/retrieval/test_local_index.py --ignore=tests/api
+        run: uv run --locked --only-dev pytest -m unit --ignore=tests/retrieval/test_local_index.py --ignore=tests/api --ignore=tests/evaluation
 
   minilm:
     name: MiniLM CPU integration
@@ -59,14 +59,14 @@ jobs:
         run: |
           revision=$(uv run --locked --no-sync python -c 'import json; print(json.load(open("config/minilm.json"))["revision"])')
           RAG_MODEL_CACHE="$PWD/storage/models/minilm/$revision" uv run --locked --no-sync pytest -m integration tests/bootstrap/test_model_cache.py tests/retrieval
-      - name: Verify API contracts and real offline HTTP use
+      - name: Verify API contracts and offline evaluation
         env:
           HF_HUB_OFFLINE: "1"
           HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
           HF_HUB_DISABLE_TELEMETRY: "1"
         run: |
           revision=$(python3 -c 'import json; print(json.load(open("config/minilm.json"))["revision"])')
-          RAG_MODEL_CACHE="$PWD/storage/models/minilm/$revision" uv run --locked --no-sync pytest -m 'unit or integration' tests/api
+          RAG_MODEL_CACHE="$PWD/storage/models/minilm/$revision" uv run --locked --no-sync pytest -m 'unit or integration' tests/api tests/evaluation
 
   application-image:
     name: Offline application image smoke

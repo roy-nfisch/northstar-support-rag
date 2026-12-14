@@ -16,6 +16,7 @@ async function json(url, options) {
       result.error?.message || 'The request could not be served.',
     );
     error.code = result.error?.code;
+    error.location = response.headers?.get('Location');
     throw error;
   }
   return result;
@@ -190,6 +191,114 @@ get('cases-form').addEventListener('submit', async (event) => {
   } finally {
     button.disabled = false;
   }
+});
+
+const metricLabels = {
+  recall_at_k: 'Recall@k',
+  mrr_at_k: 'MRR@k',
+  relevance: 'Required term coverage',
+  faithfulness: 'Faithfulness',
+  faithfulness_coverage: 'Rated answer coverage',
+  decision_accuracy: 'Decision accuracy',
+};
+
+function evaluationCase({ expected, actual }) {
+  const row = caseCard(expected);
+  row.className = 'case-row evaluation-case';
+  const comparison = element('div', '', 'case-actual');
+  const [label, tone] = statusText[actual.status] || ['Error', 'error'];
+  comparison.append(element('h3', 'Actual result'),
+    element('span', label, `tag ${tone}`));
+  if (actual.reason) {
+    comparison.append(element('p', actual.reason.replaceAll('_', ' ')));
+  }
+  if (actual.answer) {
+    comparison.append(element('p', actual.answer, 'body-text'));
+  }
+  if (actual.citations.length) {
+    comparison.append(element('p', `Citations · ${actual.citations.join(', ')}`, 'mono'));
+  }
+  if (actual.trace) {
+    const trace = element('details', '', 'evidence-row');
+    trace.append(element('summary', 'Case trace'),
+      element('pre', JSON.stringify(actual.trace, null, 2), 'body-text evaluation-report'));
+    comparison.append(trace);
+  }
+  row.append(comparison);
+  return row;
+}
+
+function showEvaluation(run) {
+  get('evaluation-run-id').textContent = `${run.case_set} · ${run.run_id} · ${run.cases.length}/${run.selected_count} cases`;
+  get('saved-run-id').value = run.run_id;
+  const label = run.exploratory ? `${run.status} · exploratory` : run.status;
+  const badge = get('evaluation-status');
+  badge.textContent = label;
+  badge.className = `tag ${run.status === 'completed' ? 'good' : 'error'}`;
+  const scores = Object.entries(metricLabels).map(([key, name]) => {
+    const metric = run.metrics[key];
+    const item = element('div');
+    const value = metric.value == null ? 'N/A' : `${(metric.value * 100).toFixed(1)}%`;
+    item.append(element('dt', name), element('dd', `${value} (n=${metric.denominator})`));
+    return item;
+  });
+  get('evaluation-scores').replaceChildren(...scores);
+  get('evaluation-cases').replaceChildren(...run.cases.map(evaluationCase));
+  get('evaluation-report-text').textContent = run.report_markdown || '';
+  get('evaluation-report').hidden = !run.report_markdown;
+  get('evaluation-result').hidden = false;
+}
+
+const evaluationSet = get('evaluation-set');
+evaluationSet.addEventListener('change', () => {
+  const isFinal = evaluationSet.value === 'final';
+  get('frozen-settings').hidden = !isFinal;
+  get('final-hint').hidden = !isFinal;
+  get('frozen-id').disabled = !isFinal;
+  get('frozen-id').required = isFinal;
+});
+
+async function loadEvaluation(path, options, feedback) {
+  if (get('evaluation-form').ariaBusy === 'true') return;
+  get('evaluation-form').ariaBusy = 'true';
+  get('evaluation-message').textContent = feedback;
+  get('evaluation-result').hidden = true;
+  try {
+    const run = await json(path, options);
+    showEvaluation(run);
+    get('evaluation-message').textContent = run.status === 'completed'
+      ? 'Saved evaluation loaded.'
+      : 'The run did not complete successfully. Review its saved results below.';
+  } catch (error) {
+    const savedRun = /^\/evaluations\/([a-f0-9]{32})$/.exec(error.location);
+    if (savedRun) {
+      get('saved-run-id').value = savedRun[1];
+      const when = error.code === 'evaluation_timeout' ? ' after the worker finishes' : '';
+      get('evaluation-message').textContent =
+        `${error.message} Use Load run${when} to see the saved trace.`;
+    } else {
+      get('evaluation-message').textContent = error.message;
+    }
+  } finally {
+    get('evaluation-form').ariaBusy = 'false';
+  }
+}
+
+get('evaluation-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const set = evaluationSet.value;
+  const configurationId = set === 'final' ? get('frozen-id').value.trim() : 'draft';
+  return loadEvaluation('/evaluations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ case_set: set, configuration_id: configurationId }),
+  }, 'Running the local evaluation…');
+});
+
+get('saved-run-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const runId = encodeURIComponent(get('saved-run-id').value.trim());
+  return loadEvaluation(`/evaluations/${runId}`, {}, 'Loading the saved evaluation…');
 });
 
 async function showIndex() {

@@ -2,17 +2,15 @@
 
 ## Paragraphs as retrieval units
 
-The ten support sources contain 22 body paragraphs. The pinned MiniLM tokenizer
-measured 33–58 WordPieces per title-plus-paragraph input, including special
-tokens. We started with one paragraph per chunk and zero overlap. In the refunds
-source, eligibility for duplicate-payment refunds, required references, and the
-30-day deadline stay together. The next paragraph contains the processing
-timeline and can be retrieved separately.
+Show the two refund paragraphs side by side. One keeps eligibility, the
+required references, and the deadline together. The other answers how long
+processing takes. Both can come from the same document while answering
+different questions.
 
-The model accepts at most 256 WordPieces. The chunker checks the whole encoder
-input, keeps sentences intact when they fit, and falls back to word or character
-boundaries for unusually long input. Source title, document ID, paragraph number,
-and part number make splits visible in index inspection.
+The pinned MiniLM tokenizer measured 33–58 WordPieces per title-plus-paragraph
+input, including special tokens. That gave us room to keep these paragraphs
+whole. Use index inspection to point out the source ID, paragraph number, and
+part number that identify each chunk.
 
 ## A source hit can miss the evidence
 
@@ -40,36 +38,12 @@ stored chunks and their metadata, then switches the active pointer. If the rebui
 fails, the previous index stays available for its original inputs. One project
 lock covers both access to the active index and publication of a replacement.
 
-
 ## Local answering
 
-`config/calibration.json` controls how much evidence we consider, how strict
-matching is, and how long the answer can be. Keeping these settings in one file
-lets us compare changes and record which settings produced each answer. The
-separate `data/evaluation/calibration.json` contains practice questions for
-checking those choices.
-
-For each question, we search the index, remove passages matching the known
-attack, and consider the first five safe chunks. We keep chunks scoring at
-least `0.25`, then check whether their words, topic, numbers, and conditions
-match the question. A question with several parts needs evidence for each part.
-That score measures similarity. It does not tell us how likely an answer is to
-be correct.
-
-We copy complete paragraphs that fit the answer budget and add source citations.
-If there is too little relevant evidence, including after fitting it into the
-budget, we abstain. A final check confirms that the copied text belongs to its
-cited evidence and that every citation names an available source. The trace
-records what we used or skipped and why. Longer custom paragraphs that had to
-be split for MiniLM are excluded from answers to keep policy conditions together.
-
-This is a cautious starting point. The word matcher can miss a good paraphrase
-or accept a misleading match. The attack filter can miss new wording or flag a
-harmless quotation. During development, the six practice questions produced
-three cited answers and three abstentions as expected. We still need systematic
-calibration and evaluation in NFISCH-45.
-
-See the [ADR](../adr/001-rag-pipeline.md#local-answering-limits) for exact limits.
+A live demo can show how the app copies a whole policy paragraph, keeps its
+conditions with the answer, and cites the source. Open the trace to see why
+another plausible passage was skipped. The [ADR](../adr/001-rag-pipeline.md#local-answering-limits)
+has the exact evidence and answer limits.
 
 ## Guardrails along the answer path
 
@@ -104,14 +78,6 @@ flowchart TD
     class E,F error
 ```
 
-| Check | What it protects | Implementation |
-| --- | --- | --- |
-| Question size and index freshness | Keeps work bounded and detects changed corpus or model inputs | [`RAGPipeline._prepare_retrieval`](../../src/northstar_rag/pipeline.py) |
-| Known attack patterns | Excludes the supplied malicious instruction and recognizable fragments, retaining safe surrounding paragraphs | [`contains_unsafe_content`](../../src/northstar_rag/generation.py) |
-| Similarity and applicability | Requires evidence for the question's terms, topic, numbers, and conditions | [`matching_evidence`](../../src/northstar_rag/applicability.py) |
-| Evidence and output budgets | Preserves complete paragraphs and checks that the remaining evidence still supports the question | [`_prepare_evidence`](../../src/northstar_rag/pipeline.py) |
-| Citations and literal support | Rejects unknown source IDs and output text absent from its cited evidence | [`validate_answer`](../../src/northstar_rag/generation.py) |
-
 ### Examples to show
 
 | Example | What to show the audience |
@@ -130,4 +96,43 @@ the trace alongside the answer.
 The checks have limits. Pattern matching can miss a newly worded attack, and
 lexical matching can accept the wrong meaning or reject a useful paraphrase.
 Copying and citation checks establish literal support in the selected evidence.
-The evaluation milestone will measure answer relevance and abstention decisions.
+
+## Frozen offline baseline
+
+Use the [baseline report](../../reports/evaluation_report.md) as the source
+for these slides. It covers the [project evaluation requirements](../../project-description.md#5-evaluation-report).
+
+1. **How we picked the settings.** Show the
+   [calibration table](../../reports/evaluation_report.md#how-we-chose-the-settings).
+   Explain when we froze the settings and why raising the threshold can
+   remove a useful paragraph.
+2. **What the results mean.** Put source recall and answer-or-abstain
+   accuracy side by side from the [score table](../../reports/evaluation_report.md#scores).
+   Ask what each score counts. Point out how many answers were rated when
+   discussing faithfulness.
+3. **Where the pipeline stopped.** Open q05 in the saved Evaluation view
+   where the original trace is available. If you have a fresh checkout, use
+   the run ID from a [replay](../evaluation.md#open-a-saved-run). Show the
+   password-reset paragraph and the abstention in the same trace.
+   Walk through q01 from the [failure analysis](../../reports/evaluation_report.md#two-failures-to-inspect),
+   then close with the [three priorities](../../reports/evaluation_report.md#what-to-improve-first).
+
+### What we fixed after the baseline
+
+Use q05 to explain the answer-quality finding. The app found the passage
+with the reset-link expiry, then its wording check ruled out the answer.
+Handling paraphrases while preserving policy conditions is the next
+answer-quality improvement. See the [failure analysis](../../reports/evaluation_report.md#two-failures-to-inspect).
+
+The changes in this milestone made evaluations easier to trust
+and recover:
+
+- **Baseline.** Only a completed final run can claim the baseline. A
+  cancelled first attempt stays available under its own run ID.
+- **Timeout trace.** If setup fails after the request times out, the API can
+  still return the saved failure when you look it up by run ID.
+- **Browser recovery.** The Evaluation view fills in **Saved run ID** after
+  a timeout. Select **Load run** when the worker finishes.
+
+If showing timeout recovery, use a test run so the audience can also open the
+original baseline. See the [saved-run workflow](../evaluation.md#open-a-saved-run).

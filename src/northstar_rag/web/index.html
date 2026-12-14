@@ -17,6 +17,7 @@
       <nav aria-label="Inspection views">
         <button type="button" class="nav-button active" data-view="ask" aria-current="page">Ask</button>
         <button type="button" class="nav-button" data-view="cases">Cases</button>
+        <button type="button" class="nav-button" data-view="evaluation">Evaluation</button>
         <button type="button" class="nav-button" data-view="index">Index</button>
       </nav>
       <p class="health" id="health" role="status">Checking local index…</p>
@@ -94,6 +95,53 @@
         </form>
         <p id="case-message" class="message" role="status"></p>
         <div id="case-list"></div>
+      </div>
+    </section>
+
+    <section id="evaluation-view" aria-labelledby="evaluation-title" hidden>
+      <div class="page-heading">
+        <h1 id="evaluation-title">Baseline evaluation</h1>
+        <p>Run a case set through the local pipeline and compare its answers with the expected results.</p>
+      </div>
+      <div class="stack">
+        <div class="card">
+          <form id="evaluation-form" class="actions tools">
+            <div class="picker">
+              <label for="evaluation-set" class="field-label">Case set</label>
+              <select id="evaluation-set">
+                <option value="calibration">Calibration</option>
+                <option value="final">Final</option>
+              </select>
+            </div>
+            <div id="frozen-settings" class="picker" hidden>
+              <label for="frozen-id" class="field-label">Frozen configuration ID</label>
+              <input id="frozen-id" autocomplete="off" pattern="[a-f0-9]{64}" maxlength="64" disabled>
+            </div>
+            <button type="submit" class="primary">Run evaluation</button>
+          </form>
+          <p id="final-hint" class="muted" hidden>Run the final set after freezing your calibration settings.</p>
+          <form id="saved-run-form" class="actions tools">
+            <div class="picker">
+              <label for="saved-run-id" class="field-label">Saved run ID</label>
+              <input id="saved-run-id" autocomplete="off" pattern="[a-f0-9]{32}" maxlength="32" required>
+            </div>
+            <button type="submit" class="secondary">Load run</button>
+          </form>
+          <p id="evaluation-message" class="message" role="status"></p>
+        </div>
+        <section id="evaluation-result" class="card" aria-labelledby="evaluation-result-title" hidden>
+          <div class="card-header">
+            <h2 id="evaluation-result-title">Run results</h2>
+            <span id="evaluation-status" class="tag"></span>
+          </div>
+          <p id="evaluation-run-id" class="mono muted"></p>
+          <dl id="evaluation-scores" class="index-stats"></dl>
+          <div id="evaluation-cases"></div>
+          <details id="evaluation-report" class="evidence-row" hidden>
+            <summary>Markdown report</summary>
+            <pre id="evaluation-report-text" class="body-text evaluation-report"></pre>
+          </details>
+        </section>
       </div>
     </section>
 
