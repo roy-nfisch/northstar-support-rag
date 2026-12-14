@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
   <title id="title">From local MiniLM to OpenAI</title>
-  <desc id="description">Correct answer-or-refuse decisions on 16 final questions. The frozen Local baseline used K = 5, answered 3 and correctly refused 3, for 6 of 16. Local with targeted wording answered 4 and correctly refused 3 at each of K = 3, 4, and 5, for 7 of 16. OpenAI with MiniLM retrieval used K = 5, answered 3 and correctly refused 3, for 6 of 16. OpenAI with full context answered 10 and correctly refused 3 on the first run, for 13 of 16. Both full-context runs were zero-shot and used no retrieval K. On the repeat it answered 12 and correctly refused 3, for 15 of 16. Two runs are too few to say which score is typical.</desc>
+  <desc id="description">Correct answer-or-refuse decisions on 16 final questions. The frozen Local baseline used K = 5, answered 3 and correctly refused 3, for 6 of 16. Local with targeted wording used K = 5, answered 4 and correctly refused 3, for 7 of 16. A separate K sweep returned the same answers at K = 3 and 4. OpenAI with MiniLM retrieval used K = 5, answered 3 and correctly refused 3, for 6 of 16. OpenAI with full context answered 10 and correctly refused 3 on the first run, for 13 of 16. Both full-context runs were zero-shot and used no retrieval K. On the repeat it answered 12 and correctly refused 3, for 15 of 16. Two runs are too few to say which score is typical.</desc>
 
   <rect width="1600" height="900" fill="#ffffff"/>
   <g font-family="Inter, Arial, Helvetica, sans-serif" fill="#15243b">
@@ -29,7 +29,7 @@
 
     <g transform="translate(0 -35)">
       <text x="92" y="423" font-size="27" font-weight="700">Local + targeted wording</text>
-      <text x="92" y="455" font-size="21" fill="#42546a">Same answers at K = 3, 4, and 5</text>
+      <text x="92" y="455" font-size="21" fill="#42546a">K = 5. Same answers at K = 3 and 4.</text>
       <path d="M518 401H1350V453H518Z" fill="#edf2f7"/>
       <path d="M518 401H726V453H518Z" fill="#155bc3"/>
       <path d="M726 401H882V453H726Z" fill="#08786f"/>

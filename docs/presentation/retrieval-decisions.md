@@ -144,8 +144,9 @@ original baseline. See the [saved-run workflow](../evaluation.md#open-a-saved-ru
 The [chart](minilm-to-openai.svg) keeps the original scores and shows the
 full-context repeat separately. The frozen Local baseline and original OpenAI
 retrieval run each used K = 5. The wording update moved Local from 6/16 to
-7/16 by recovering the HTTP 429 answer. Changing how many passages Local
-considered, from three to four or five, changed none of its answers.
+7/16 by recovering the HTTP 429 answer, with K = 5 in both cases. In a separate
+follow-up, we held the wording fixed and tried K = 3, 4, and 5. The answers
+stayed the same.
 
 **What blocked the password-reset answer?** MiniLM ranked the right paragraph
 first. It cleared the similarity cutoff, then the applicability check rejected
