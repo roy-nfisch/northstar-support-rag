@@ -7,13 +7,15 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from threading import Event
 
-from ..evaluation import Evaluator
+from ..evaluation import ConfigurationError, Evaluator
 from ..generation import contains_unsafe_content
 from ..index import open_index
+from ..openai_generation import OpenAIGenerator, openshell_transport
 from ..pipeline import Answer, AnswerStatus, AnswerTrace
 from ..pipeline_factory import create_embedder, create_pipeline
-from ..settings import AnswerSettings
+from ..settings import AnswerSettings, OpenAISettings
 from .models import IndexResponse, ServerSettings
+from .openai_browser import OpenAIBrowser
 
 _LOG = logging.getLogger(__name__)
 
@@ -63,10 +65,12 @@ class LocalRuntime:
         ask: Callable[[str], Answer],
         index_summary: IndexResponse,
         evaluator: Evaluator | None = None,
+        openai_browser: OpenAIBrowser | None = None,
     ) -> None:
         self._ask = ask
         self.index_summary = index_summary
         self.evaluator = evaluator
+        self.openai_browser = openai_browser
         self._ready = Event()
         self._ready.set()
 
@@ -96,7 +100,16 @@ def open_runtime(settings: ServerSettings) -> Iterator[LocalRuntime]:
         model,
         required_sources=settings.required_sources,
     ) as index:
-        index.validate_current()
+        # Qdrant's local cosine search renormalizes in-memory vectors in place.
+        # Capture the exact collection identity before searches on this read-only
+        # index, while continuing to validate the current inputs on every run.
+        opened_identity = index.evaluation_identity()
+
+        def evaluation_identity() -> tuple[str, dict, str]:
+            if index.validate_current() != opened_identity[0]:
+                raise ConfigurationError("The index changed after startup")
+            return opened_identity
+
         model.token_count("Northstar support")
         summary = IndexResponse.model_validate(index.inspect())
         if summary.sample is not None and contains_unsafe_content(
@@ -117,13 +130,42 @@ def open_runtime(settings: ServerSettings) -> Iterator[LocalRuntime]:
                 )
             return pipeline.ask(question, snapshot)
 
+        evaluator_options = {
+            "settings_path": settings.answer_settings,
+            "case_dir": settings.case_dir,
+            "timeout_seconds": settings.evaluation_timeout_seconds,
+        }
         evaluator = Evaluator(
             pipeline.ask,
-            index.evaluation_identity,
-            settings_path=settings.answer_settings,
+            evaluation_identity,
             frozen_dir=settings.frozen_dir,
             run_dir=settings.run_dir,
-            case_dir=settings.case_dir,
-            timeout_seconds=settings.evaluation_timeout_seconds,
+            **evaluator_options,
         )
-        yield LocalRuntime(ask, summary, evaluator)
+        browser_openai = None
+        if settings.openai_browser_config is not None:
+            try:
+                live = OpenAISettings.load(settings.openai_browser_config)
+                if live.max_requests != 1 or settings.host == "0.0.0.0":
+                    raise ValueError("Browser OpenAI access requires one attempt and a loopback server")
+                if not settings.run_dir.is_dir():
+                    raise ValueError("Browser OpenAI access requires a persistent run directory")
+                transport = openshell_transport()
+
+                def prepare_live_ask(stop: Event, deadline: float):
+                    generator = OpenAIGenerator(live, transport, stop, deadline)
+                    return create_pipeline(index, openai=generator).ask, generator
+
+                live_evaluator = Evaluator(
+                    pipeline.ask,
+                    evaluation_identity,
+                    frozen_dir=settings.frozen_dir / "openai",
+                    run_dir=settings.run_dir / "openai",
+                    openai=live,
+                    prepare_live_ask=prepare_live_ask,
+                    **evaluator_options,
+                )
+                browser_openai = OpenAIBrowser(live_evaluator, settings.run_dir)
+            except (OSError, ValueError) as error:
+                _LOG.warning("Browser OpenAI access unavailable (%s)", type(error).__name__)
+        yield LocalRuntime(ask, summary, evaluator, browser_openai)

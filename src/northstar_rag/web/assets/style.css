@@ -404,3 +404,15 @@ dd {
     flex-wrap: wrap;
   }
 }
+
+#ask-provider-picker,
+#evaluation-provider-picker {
+  justify-content: start;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+#openai-ask-confirm,
+#openai-evaluation-confirm {
+  min-height: auto;
+  vertical-align: middle;
+}

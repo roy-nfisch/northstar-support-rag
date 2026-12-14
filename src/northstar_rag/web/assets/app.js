@@ -111,19 +111,78 @@ function showAnswer(result, browserTime) {
   showEvidence(result.trace);
 }
 
-get('ask-form').addEventListener('submit', async (event) => {
+const askForm = get('ask-form');
+const askProvider = get('ask-provider');
+const askConfirmation = get('openai-ask-confirm');
+let askApproval = null;
+
+function clearAskApproval() {
+  askApproval = null;
+  askConfirmation.checked = false;
+}
+
+function openAIAskAvailable() {
+  return openaiStatus?.state === 'available' && openaiStatus.ask_available === true;
+}
+
+function updateAskForm() {
+  const live = askProvider.value === 'openai';
+  const available = openAIAskAvailable();
+  const option = get('openai-ask-option');
+  option.hidden = !available && !live;
+  option.disabled = !available;
+  get('openai-ask').hidden = !live;
+  get('openai-ask-approval').hidden = !available;
+  askConfirmation.disabled = !live || !available;
+  askConfirmation.required = live && available;
+  get('submit-question').disabled = askForm.ariaBusy === 'true' || (live && !available);
+  if (!live) return;
+  if (available) {
+    get('openai-ask-summary').textContent =
+      `${openaiStatus.model} · One shared reservation with a ${reservationCeiling(openaiStatus)} ceiling.`;
+  } else {
+    get('openai-ask-summary').textContent = openaiStatus?.state === 'claimed'
+      ? 'The shared OpenAI attempt was claimed. Choose Local (extractive) to continue.'
+      : 'OpenAI is unavailable. Choose Local (extractive) to continue.';
+  }
+}
+
+question.addEventListener('input', clearAskApproval);
+askProvider.addEventListener('change', () => {
+  clearAskApproval();
+  updateAskForm();
+});
+askConfirmation.addEventListener('change', () => {
+  askApproval = askConfirmation.checked && openAIAskAvailable()
+    ? { question: question.value, confirmationId: openaiStatus.confirmation_id }
+    : null;
+});
+
+askForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const button = get('submit-question');
-  button.disabled = true;
+  if (askForm.ariaBusy === 'true') return;
   const submittedQuestion = question.value;
+  const live = askProvider.value === 'openai';
+  const payload = { question: submittedQuestion };
+  if (live) {
+    if (!openAIAskAvailable() || !askConfirmation.checked
+        || askApproval?.question !== submittedQuestion
+        || askApproval?.confirmationId !== openaiStatus.confirmation_id) return;
+    payload.confirmation_id = askApproval.confirmationId;
+    payload.confirmed = true;
+    clearAskApproval();
+  }
+  askForm.ariaBusy = 'true';
+  updateAskForm();
   get('ask-message').textContent = '';
   startAnswer(submittedQuestion);
   const start = performance.now();
   try {
-    const result = await json('/questions/ask', {
+    const path = live ? '/questions/ask/openai' : '/questions/ask';
+    const result = await json(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: submittedQuestion }),
+      body: JSON.stringify(payload),
     });
     showAnswer(result, performance.now() - start);
   } catch (error) {
@@ -132,7 +191,9 @@ get('ask-form').addEventListener('submit', async (event) => {
     const elapsed = milliseconds(performance.now() - start);
     get('trace-empty').textContent = `No request trace. Browser round trip ${elapsed}.`;
   } finally {
-    button.disabled = false;
+    if (live) await refreshOpenAIBrowser();
+    askForm.ariaBusy = 'false';
+    updateAskForm();
     void checkHealth();
   }
 });
@@ -144,6 +205,7 @@ get('random').addEventListener('click', async (event) => {
     const set = encodeURIComponent(get('random-set').value);
     const example = await json(`/questions/random?set=${set}`);
     question.value = example.question;
+    clearAskApproval();
     question.focus();
     get('ask-message').textContent = '';
   } catch (error) {
@@ -256,13 +318,70 @@ function showEvaluation(run) {
 }
 
 const evaluationSet = get('evaluation-set');
-evaluationSet.addEventListener('change', () => {
+const evaluationProvider = get('evaluation-provider');
+let openaiStatus = null;
+let openaiStatusRequest = 0;
+
+function reservationCeiling(preview) {
+  return `US$${(preview.budget_microusd / 1_000_000).toFixed(6)}`;
+}
+
+function updateEvaluationForm() {
   const isFinal = evaluationSet.value === 'final';
+  const isOpenAI = evaluationProvider.value === 'openai';
+  get('evaluation-form').hidden = isOpenAI;
   get('frozen-settings').hidden = !isFinal;
-  get('final-hint').hidden = !isFinal;
-  get('frozen-id').disabled = !isFinal;
-  get('frozen-id').required = isFinal;
+  get('final-hint').hidden = !isFinal || isOpenAI;
+  get('frozen-id').disabled = !isFinal || isOpenAI;
+  get('frozen-id').required = isFinal && !isOpenAI;
+  get('openai-evaluation').hidden = !isOpenAI;
+  const available = openaiStatus?.state === 'available';
+  get('openai-evaluation-form').hidden = !available;
+  get('openai-evaluation-load').hidden = openaiStatus?.state !== 'claimed' || !openaiStatus.run_id;
+  get('openai-evaluation-question').hidden = !available;
+  get('openai-evaluation-question').textContent = available ? openaiStatus.question : '';
+  if (!isOpenAI) return;
+  if (available) {
+    get('openai-evaluation-summary').textContent =
+      `Case ${openaiStatus.case_id} · ${openaiStatus.model} · One shared reservation with a ${reservationCeiling(openaiStatus)} ceiling.`;
+  } else if (openaiStatus?.state === 'claimed') {
+    get('openai-evaluation-summary').textContent = openaiStatus.claimed_by === 'ask'
+      ? 'Ask used the shared OpenAI reservation. Choose Local (extractive) to run an evaluation.'
+      : 'The attempt was claimed. Its trace may still be writing or may be unavailable after an interruption.';
+  } else {
+    get('openai-evaluation-summary').textContent =
+      'OpenAI is unavailable. Choose Local (extractive) to continue.';
+  }
+}
+
+evaluationSet.addEventListener('change', updateEvaluationForm);
+evaluationProvider.addEventListener('change', () => {
+  get('openai-evaluation-confirm').checked = false;
+  updateEvaluationForm();
 });
+
+async function refreshOpenAIBrowser() {
+  const requestId = ++openaiStatusRequest;
+  let preview;
+  try {
+    preview = await json('/evaluation/openai', { cache: 'no-store' });
+  } catch {
+    preview = null;
+  }
+  if (requestId !== openaiStatusRequest) return;
+  if (openaiStatus?.confirmation_id !== preview?.confirmation_id) {
+    get('openai-evaluation-confirm').checked = false;
+    clearAskApproval();
+  }
+  openaiStatus = preview;
+  const available = openaiStatus?.state === 'available';
+  const evaluationEnabled = available || openaiStatus?.state === 'claimed';
+  const evaluationOption = get('openai-evaluation-option');
+  evaluationOption.hidden = !evaluationEnabled && evaluationProvider.value !== 'openai';
+  evaluationOption.disabled = !evaluationEnabled;
+  updateAskForm();
+  updateEvaluationForm();
+}
 
 async function loadEvaluation(path, options, feedback) {
   if (get('evaluation-form').ariaBusy === 'true') return;
@@ -299,6 +418,32 @@ get('evaluation-form').addEventListener('submit', (event) => {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ case_set: set, configuration_id: configurationId }),
   }, 'Running the local evaluation…');
+});
+
+get('openai-evaluation-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const confirm = get('openai-evaluation-confirm');
+  if (!confirm.checked || openaiStatus?.state !== 'available'
+      || get('evaluation-form').ariaBusy === 'true') return;
+  confirm.checked = false;
+  const runButton = get('openai-evaluation-run');
+  runButton.disabled = true;
+  try {
+    await loadEvaluation('/evaluation/openai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmation_id: openaiStatus.confirmation_id, confirmed: true }),
+    }, 'Running the OpenAI evaluation…');
+    await refreshOpenAIBrowser();
+  } finally {
+    runButton.disabled = false;
+  }
+});
+
+get('openai-evaluation-load').addEventListener('click', () => {
+  if (openaiStatus?.state !== 'claimed' || !openaiStatus.run_id) return;
+  const runId = encodeURIComponent(openaiStatus.run_id);
+  return loadEvaluation(`/evaluations/${runId}`, {}, 'Loading the saved OpenAI evaluation…');
 });
 
 get('saved-run-form').addEventListener('submit', (event) => {
@@ -338,6 +483,9 @@ nav.forEach((button) => {
       get(`${item.dataset.view}-view`).hidden = !active;
     }
     if (view === 'index') void showIndex();
+    if (view === 'evaluation' || view === 'ask') void refreshOpenAIBrowser();
+    if (view !== 'evaluation') get('openai-evaluation-confirm').checked = false;
+    if (view !== 'ask') clearAskApproval();
   });
 });
 
@@ -354,3 +502,4 @@ async function checkHealth() {
 }
 
 void checkHealth();
+void refreshOpenAIBrowser();

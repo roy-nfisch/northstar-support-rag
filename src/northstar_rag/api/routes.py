@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, ExitStack, asynccontextmanager
 from pathlib import Path
+from secrets import compare_digest
 from threading import Event
 from time import perf_counter
 from typing import Annotated, cast
@@ -24,7 +25,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..evaluation import ConfigurationError, load_run
 from ..evaluation.models import EvaluationRequest, EvaluationRun, RunId
-from ..pipeline import AnswerStatus
+from ..pipeline import Answer, AnswerStatus
 from .metrics import ApiMetrics, RequestMetrics, endpoint_templates, scrape_metrics
 from .models import (
     AnswerResponse,
@@ -36,9 +37,13 @@ from .models import (
     EvaluationCase,
     HealthResponse,
     IndexResponse,
+    OpenAIAskRequest,
+    OpenAIConfirmation,
+    OpenAIBrowserStatus,
     RandomQuestion,
     ServerSettings,
 )
+from .openai_browser import OpenAIAttemptClaimed, OpenAIBrowser
 from .runtime import Busy, ExecutionSlot, LocalRuntime, open_runtime
 
 _LOG = logging.getLogger(__name__)
@@ -204,6 +209,11 @@ async def _await_work[T](
         raise ApiError(504, f"{operation}_timeout", "The local worker took too long.")
     except Busy:
         raise ApiError(409, "busy", "The local worker is busy.") from None
+    except OpenAIAttemptClaimed as claimed:
+        error = ApiError(409, "openai_attempt_claimed", str(claimed))
+        if claimed.run_id is not None:
+            error.headers["Location"] = f"/evaluations/{claimed.run_id}"
+        raise error from None
     except ConfigurationError:
         raise ApiError(
             409,
@@ -324,10 +334,16 @@ async def ask_question(request: Request, response: Response) -> AnswerResponse:
     )
     metrics: ApiMetrics = request.app.state.metrics
     metrics.observe_outcome(result.status)
+    return _answer_response(payload.question, result, response, started)
+
+
+def _answer_response(
+    question: str, result: Answer, response: Response, started: float
+) -> AnswerResponse:
     response.status_code = _ANSWER_CODES.get(result.status, 200)
     response.headers["Cache-Control"] = "no-store"
     return AnswerResponse(
-        question=payload.question,
+        question=question,
         status=result.status,
         reason=result.reason,
         answer=result.answer,
@@ -370,6 +386,123 @@ async def evaluate(request: Request, response: Response) -> EvaluationRun:
         )
     except ApiError as error:
         saved_path = evaluator.run_dir / f"{run_id.hex}.json"
+        if error.status == 504 or await asyncio.to_thread(saved_path.is_file):
+            error.headers["Location"] = f"/evaluations/{run_id.hex}"
+        raise
+    response.headers["Location"] = f"/evaluations/{run.run_id}"
+    response.headers["Cache-Control"] = "no-store"
+    return run
+
+
+def _verify_openai_origin(request: Request, *, require_origin: bool = True) -> None:
+    settings: ServerSettings = request.app.state.settings
+    port = "" if settings.port == 80 else f":{settings.port}"
+    hosts = {f"{host}{port}" for host in ("127.0.0.1", "localhost", "[::1]")}
+    supplied = request.headers.getlist("host")
+    if len(supplied) != 1 or supplied[0] not in hosts:
+        raise ApiError(403, "invalid_openai_origin", "Open the Northstar UI on the loopback server.")
+    expected = f"http://{supplied[0]}"
+    origin = request.headers.getlist("origin")
+    if (require_origin or origin) and origin != [expected]:
+        raise ApiError(403, "invalid_openai_origin", "Use the same-origin Northstar page.")
+
+
+@_ROUTES.get("/evaluation/openai")
+async def openai_browser_status(request: Request, response: Response) -> OpenAIBrowserStatus:
+    runtime: LocalRuntime | None = request.app.state.runtime
+    response.headers["Cache-Control"] = "no-store"
+    if runtime is None or runtime.openai_browser is None:
+        return OpenAIBrowserStatus(state="unavailable")
+    _verify_openai_origin(request, require_origin=False)
+    return await asyncio.to_thread(runtime.openai_browser.status)
+
+
+def _confirmed_openai(request: Request, confirmation_id: str) -> OpenAIBrowser:
+    browser_openai = _runtime(request).openai_browser
+    if browser_openai is None:
+        raise ApiError(503, "openai_unavailable", "OpenAI is unavailable in the browser.")
+    if not compare_digest(confirmation_id, browser_openai.confirmation_id):
+        raise ApiError(
+            409, "stale_openai_confirmation", "Reload the OpenAI preview and confirm again."
+        )
+    return browser_openai
+
+
+@_ROUTES.post(
+    "/questions/ask/openai",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {"schema": OpenAIAskRequest.model_json_schema()}
+            },
+        }
+    },
+    responses={
+        403: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        413: {"model": ErrorResponse},
+        415: {"model": ErrorResponse},
+        422: {"model": ErrorResponse | AnswerResponse},
+        500: {"model": ErrorResponse},
+        502: {"model": AnswerResponse},
+        503: {"model": AnswerResponse | ErrorResponse},
+        504: {"model": ErrorResponse},
+    },
+)
+async def ask_openai_question(request: Request, response: Response) -> AnswerResponse:
+    started = perf_counter()
+    _verify_openai_origin(request)
+    if request.query_params:
+        raise ApiError(
+            422, "unexpected_query_parameters", "Submit the question and confirmation in JSON."
+        )
+    payload = await _read_body(request, OpenAIAskRequest)
+    browser_openai = _confirmed_openai(request, payload.confirmation_id)
+    if not browser_openai.supports_ask:
+        raise ApiError(
+            503, "openai_ask_unavailable", "This model is enabled for Evaluation only."
+        )
+    timeout = request.app.state.settings.ask_timeout_seconds
+    result = await _await_work(
+        request, lambda stop: browser_openai.ask(payload.question, stop, timeout), timeout, "answer"
+    )
+    metrics: ApiMetrics = request.app.state.metrics
+    metrics.observe_outcome(result.status, live_openai=True)
+    return _answer_response(payload.question, result, response, started)
+
+
+@_ROUTES.post(
+    "/evaluation/openai",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {"schema": OpenAIConfirmation.model_json_schema()}
+            },
+        }
+    },
+    responses={
+        code: {"model": ErrorResponse}
+        for code in (403, 409, 413, 415, 422, 500, 503, 504)
+    },
+)
+async def run_openai_evaluation(request: Request, response: Response) -> EvaluationRun:
+    _verify_openai_origin(request)
+    if request.query_params:
+        raise ApiError(422, "unexpected_query_parameters", "Send the confirmation in JSON.")
+    payload = await _read_body(request, OpenAIConfirmation)
+    browser_openai = _confirmed_openai(request, payload.confirmation_id)
+    run_id = uuid4()
+    try:
+        run = await _await_work(
+            request,
+            lambda stop: browser_openai.run(stop, run_id),
+            request.app.state.settings.evaluation_timeout_seconds,
+            "evaluation",
+        )
+    except ApiError as error:
+        saved_path = browser_openai.evaluator.run_dir / f"{run_id.hex}.json"
         if error.status == 504 or await asyncio.to_thread(saved_path.is_file):
             error.headers["Location"] = f"/evaluations/{run_id.hex}"
         raise
