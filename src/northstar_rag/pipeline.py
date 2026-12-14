@@ -1,4 +1,4 @@
-"""Coordinate local retrieval, evidence checks, and extractive answering."""
+"""Coordinate local retrieval, evidence checks, and grounded answering."""
 
 import logging
 from collections.abc import Callable, Sequence
@@ -9,14 +9,23 @@ from time import perf_counter
 from .applicability import matching_evidence
 from .generation import (
     CONTEXT_INSTRUCTIONS,
+    GenerationError,
     contains_unsafe_content,
     evidence_text,
     extract_answer,
     validate_answer,
+    validate_live_answer,
 )
 from .ingestion import TOKEN_LIMIT
 from .retrieval import Retriever, SearchHit
-from .settings import MAX_QUESTION_CHARS, AnswerSettings, Configuration
+from .settings import (
+    BASELINE_MODE,
+    LIVE_MODE,
+    MAX_QUESTION_CHARS,
+    AnswerSettings,
+    Configuration,
+    OpenAISettings,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -152,10 +161,15 @@ class RAGPipeline:
     def __init__(
         self,
         retriever: Retriever,
-        generator: Callable[[str, Sequence[SearchHit]], str] = extract_answer,
+        generator: Callable[[str, Sequence[SearchHit]], str | None] | None = None,
+        *,
+        openai: OpenAISettings | None = None,
     ) -> None:
+        if openai is not None and generator is None:
+            raise ValueError("Live mode requires its OpenAI generator")
         self._retriever = retriever
-        self._generator = generator
+        self._generator = extract_answer if generator is None else generator
+        self._openai = openai
 
     def _retrieve(
         self, question: str, top_k: int
@@ -184,7 +198,12 @@ class RAGPipeline:
         started = perf_counter()
         try:
             fingerprint = self._retriever.validate_current()
-            trace.configuration = Configuration(settings, fingerprint)
+            trace.configuration = Configuration(
+                settings,
+                fingerprint,
+                mode=LIVE_MODE if self._openai else BASELINE_MODE,
+                openai=self._openai,
+            )
             trace.configuration_id = trace.configuration.configuration_id
             trace.query_tokens = self._retriever.token_count(query)
         except Exception as error:
@@ -231,15 +250,19 @@ class RAGPipeline:
         started = perf_counter()
         try:
             answer = self._generator(query, trace.passed_evidence)
+        except GenerationError as error:
+            return Answer(AnswerStatus.OPERATIONAL_ERROR, trace, str(error))
         except Exception as error:
             _LOG.debug(
-                "Local answer extraction failed (%s)", type(error).__name__
+                "Answer generation failed (%s)", type(error).__name__
             )
             return Answer(
                 AnswerStatus.OPERATIONAL_ERROR, trace, "generation_failed"
             )
         finally:
             trace.timings_ms["generation"] = (perf_counter() - started) * 1000
+        if self._openai is not None and answer is None:
+            return Answer(AnswerStatus.ABSTAINED, trace, "provider_abstained")
         if not isinstance(answer, str) or len(answer) > output_chars:
             return Answer(
                 AnswerStatus.OPERATIONAL_ERROR,
@@ -248,7 +271,8 @@ class RAGPipeline:
             )
 
         started = perf_counter()
-        citations, error = validate_answer(answer, trace.passed_evidence)
+        validate = validate_live_answer if self._openai else validate_answer
+        citations, error = validate(answer, trace.passed_evidence)
         trace.timings_ms["validation"] = (perf_counter() - started) * 1000
         if error is not None:
             return Answer(AnswerStatus.INVALID_CITATION, trace, error)

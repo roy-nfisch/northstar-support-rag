@@ -89,3 +89,7 @@ that URL after the worker finishes. If setup fails before the response,
 a saved failure also has a `Location` and is ready to load. That record
 can have an empty case list and no verified snapshot. See the
 [evaluation guide](evaluation.md) for freeze, scoring and reproducibility.
+
+The browser and API run local evaluations. To view a saved OpenAI comparison,
+load its run ID in **Evaluation**. The report identifies the generation mode.
+The [OpenAI comparison guide](openai-comparison.md) covers the separate CLI workflow.

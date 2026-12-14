@@ -1,0 +1,68 @@
+{
+  "configuration": {
+    "settings": {
+      "top_k": 5,
+      "similarity_threshold": 0.25,
+      "min_term_coverage": 1.0,
+      "context_chars": 6000,
+      "output_chars": 1600
+    },
+    "index_fingerprint": "8d87f14732d87a1b3b4a1d73d6bc9d13f46b55f4423658bb8d8c782aafdf4ed4",
+    "mode": "openai_chat_completions",
+    "applicability_version": 1,
+    "safety_version": 1,
+    "packing_version": 1,
+    "template_version": 1,
+    "max_question_chars": 2048,
+    "encoder_token_limit": 256,
+    "openai": {
+      "model": "gpt-5.4-mini",
+      "max_completion_tokens": 1024,
+      "timeout_seconds": 30,
+      "max_requests": 16,
+      "budget_microusd": 300000,
+      "input_microusd_per_million_tokens": 750000,
+      "output_microusd_per_million_tokens": 4500000
+    }
+  },
+  "index": {
+    "inputs": {
+      "index_schema": 2,
+      "documents": {
+        "account-mfa": "54eb40b62cc72c0f48cef7897f72811d2e48e5a2d84eb9b9c4ab2cad3fa626a4",
+        "account-password": "45ff464b08dc35452c9538eae32ba7a060d4ed5d87c7649c9d3c96d238e17d55",
+        "billing-refunds": "5b325cb0dc6dcc53113b96ecf587e3427713d95734cd0e0124013248a5250c4a",
+        "invoice-corrections": "ef606bb61bcec454bda8fb2888e0d57c44198990a5af2b2d584d89c6d68afb3b",
+        "privacy-data": "14b1eb2eee46c066f702d51ad4d3cd16901b4696643c6ca614eb73043ca2f0e7",
+        "programme-attendance": "c67b891935cefe6f642a90ab50cf8c898d6ca306ce3cdc50ff6e0274f722c7b5",
+        "programme-extensions": "6231d952909b626fdc577038868745ada300263baeb3af52f4fc1f7d6d20c27d",
+        "retrieved-content-safety": "e089c2dfa5397b4d75a35533dbd740175c749f981ee22ab0c6e689cfe6d5ea96",
+        "technical-api-limits": "7f21eb6fde4e6f6004abf867f601bcc0ac5dfdcf5eff15a854f4479830e38eb3",
+        "technical-incidents": "b5c541eb9a044c783964551da76b0daa1e6bf627eb9d8a51f51b1ca4030481af"
+      },
+      "model_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+      "model_manifest_sha256": "0db3a4838b40c968a9fbd814e6daed99f8c75f6e8a29afcf9c73a9d0c95ff43f",
+      "encoder_runtime": {
+        "numpy": "2.5.5",
+        "safetensors": "0.8.0",
+        "sentence-transformers": "6.3.0",
+        "tokenizers": "0.23.3",
+        "torch": "2.15.0+cpu",
+        "transformers": "5.27.1"
+      },
+      "dimension": 384,
+      "distance": "Cosine",
+      "normalized": true,
+      "chunk_version": 1,
+      "token_limit": 256,
+      "overlap": 0
+    },
+    "chunk_count": 22
+  },
+  "model": "sentence-transformers/all-MiniLM-L6-v2",
+  "index_contents_sha256": "3230cddf5f3e197cf5455f359ffff9d15e81848d0cd9e54a6e65ebf4acef87a8",
+  "template_sha256": "9f802c4b2511d3ae6c49b022b56c1d2f7560f9a338875dcfe7ba62fb4e8441ff",
+  "answering_source_sha256": "6e68483321032acd7dee8c2e9bd747046f192f62d94e71bc80ea2894d983ce2b",
+  "retrieval_version": 1,
+  "generation_version": 1
+}

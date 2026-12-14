@@ -25,7 +25,10 @@ jobs:
       - name: Lint Python
         run: uv tool run --from ruff==0.17.7 ruff check src scripts tests
       - name: Run unit tests
-        run: uv run --locked --only-dev pytest -m unit --ignore=tests/retrieval/test_local_index.py --ignore=tests/api --ignore=tests/evaluation
+        run: |
+          uv run --locked --only-dev pytest -m unit \
+            --ignore=tests/retrieval/test_local_index.py --ignore=tests/api \
+            --ignore=tests/evaluation --ignore=tests/answering/test_openai.py
 
   minilm:
     name: MiniLM CPU integration
@@ -66,7 +69,9 @@ jobs:
           HF_HUB_DISABLE_TELEMETRY: "1"
         run: |
           revision=$(python3 -c 'import json; print(json.load(open("config/minilm.json"))["revision"])')
-          RAG_MODEL_CACHE="$PWD/storage/models/minilm/$revision" uv run --locked --no-sync pytest -m 'unit or integration' tests/api tests/evaluation
+          RAG_MODEL_CACHE="$PWD/storage/models/minilm/$revision" \
+            uv run --locked --no-sync pytest -m 'unit or integration' \
+            tests/api tests/evaluation tests/answering/test_openai.py
 
   application-image:
     name: Offline application image smoke
@@ -90,6 +95,8 @@ jobs:
           key: minilm-${{ hashFiles('uv.lock', 'config/minilm.json') }}
       - name: Prepare or verify the pinned snapshot
         run: uv run --locked --only-dev python scripts/bootstrap/model-cache.py download
+      - name: Validate the standalone Compose configuration
+        run: docker compose -f compose.yaml config --quiet
       - name: Build the non-root CPU application image
         run: docker build --tag northstar-rag:ci .
       - name: Run isolated image and API checks

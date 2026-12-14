@@ -223,7 +223,7 @@ def test_explicit_custom_corpus_still_rebuilds(
     (corpus / "policy-refunds.md").write_text(
         "# Refunds\n\nKeep the original receipt.\n", encoding="utf-8"
     )
-    monkeypatch.setattr("northstar_rag.__main__.MiniLM", lambda *_: embedder)
+    monkeypatch.setattr("northstar_rag.__main__.create_embedder", lambda *_: embedder)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -392,7 +392,7 @@ def test_ask_cli_prints_a_structured_result(
     elif corrupt_file == "database":
         database = active / "qdrant/collection/northstar/storage.sqlite"
         database.write_bytes(b"not a SQLite database")
-    monkeypatch.setattr("northstar_rag.__main__.MiniLM", lambda *_: embedder)
+    monkeypatch.setattr("northstar_rag.__main__.create_embedder", lambda *_: embedder)
     monkeypatch.setattr(
         sys,
         "argv",

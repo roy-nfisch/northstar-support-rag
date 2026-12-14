@@ -53,6 +53,10 @@ Each run has a JSON file in `storage/reports/evaluations/` with the Markdown
 report, scores, and per-case traces. The first completed final run becomes
 the baseline. Later completed final runs are marked exploratory.
 
+If a local run fails or is interrupted, you can rerun the same command after
+fixing the error. The rerun starts the set from the beginning with a new run
+ID. The previous report stays available by its original ID.
+
 For the browser workflow, [start the local API](api.md). In **Evaluation**,
 choose **Calibration** or **Final**. For **Final**, enter the matching
 configuration ID. To inspect an earlier run, paste its ID into **Saved run ID**

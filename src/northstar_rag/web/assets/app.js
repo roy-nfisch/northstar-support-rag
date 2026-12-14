@@ -202,7 +202,7 @@ const metricLabels = {
   decision_accuracy: 'Decision accuracy',
 };
 
-function evaluationCase({ expected, actual }) {
+function evaluationCase({ expected, actual, scores }) {
   const row = caseCard(expected);
   row.className = 'case-row evaluation-case';
   const comparison = element('div', '', 'case-actual');
@@ -218,6 +218,9 @@ function evaluationCase({ expected, actual }) {
   if (actual.citations.length) {
     comparison.append(element('p', `Citations · ${actual.citations.join(', ')}`, 'mono'));
   }
+  if (actual.status === 'answered' && scores?.faithfulness === null) {
+    comparison.append(element('p', 'Faithfulness unrated'));
+  }
   if (actual.trace) {
     const trace = element('details', '', 'evidence-row');
     trace.append(element('summary', 'Case trace'),
@@ -229,7 +232,9 @@ function evaluationCase({ expected, actual }) {
 }
 
 function showEvaluation(run) {
-  get('evaluation-run-id').textContent = `${run.case_set} · ${run.run_id} · ${run.cases.length}/${run.selected_count} cases`;
+  const model = run.snapshot?.configuration?.openai?.model;
+  const source = model ? `OpenAI · ${model} · ` : '';
+  get('evaluation-run-id').textContent = `${source}${run.case_set} · ${run.run_id} · ${run.cases.length}/${run.selected_count} cases`;
   get('saved-run-id').value = run.run_id;
   const label = run.exploratory ? `${run.status} · exploratory` : run.status;
   const badge = get('evaluation-status');
@@ -238,7 +243,8 @@ function showEvaluation(run) {
   const scores = Object.entries(metricLabels).map(([key, name]) => {
     const metric = run.metrics[key];
     const item = element('div');
-    const value = metric.value == null ? 'N/A' : `${(metric.value * 100).toFixed(1)}%`;
+    const unavailable = key === 'faithfulness' && model ? 'Unrated' : 'N/A';
+    const value = metric.value == null ? unavailable : `${(metric.value * 100).toFixed(1)}%`;
     item.append(element('dt', name), element('dd', `${value} (n=${metric.denominator})`));
     return item;
   });

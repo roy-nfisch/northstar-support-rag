@@ -1,4 +1,4 @@
-"""Freeze settings against an open index and persist bounded offline evaluations."""
+"""Freeze settings against an open index and persist bounded evaluations."""
 
 import json
 import os
@@ -12,12 +12,26 @@ from threading import Event
 from time import monotonic
 from uuid import UUID, uuid4
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from ..generation import CONTEXT_INSTRUCTIONS
 from ..model_snapshot import MODEL_ID
+from ..openai_generation import (
+    APPROVED_CASE_DIGESTS,
+    LIVE_ANSWER_SETTINGS,
+    OpenAIGenerator,
+    approved_corpus,
+)
+from ..openai_generation import INSTRUCTIONS as LIVE_INSTRUCTIONS
 from ..pipeline import Answer, AnswerStatus, AnswerTrace
-from ..settings import AnswerSettings, Configuration
+from ..settings import (
+    BASELINE_MODE,
+    LIVE_MODE,
+    SOL_CONNECTION_CHECK_MODEL,
+    AnswerSettings,
+    Configuration,
+    OpenAISettings,
+)
 from .models import (
     CaseResult,
     EvaluationCase,
@@ -32,6 +46,32 @@ _PACKAGE = Path(__file__).resolve().parents[1]
 _CASES = TypeAdapter(list[EvaluationCase])
 _FILES = {"calibration": "calibration.json", "final": "questions.json"}
 _MAX_CASES = 64
+_PUBLISHED_BASELINE_ID = (
+    "000921f54dd12e42785404bcf154fae1f2df852d76a37e35eb84cf2d85a2fd79"
+)
+_PUBLISHED_BASELINE_SOURCE = (
+    "492e16f38fc80fab892ddcfa6396a138c146f14bf233379cd0870aba534eb7e6"
+)
+_COMPATIBLE_BASELINE_SOURCE = (
+    "3740cbaf4e7cca2de94de233aab8fd0fbd0162e774dbfbfab85aa569b339fd12"
+)
+_PUBLISHED_BASELINE_INDEX = (
+    "8d87f14732d87a1b3b4a1d73d6bc9d13f46b55f4423658bb8d8c782aafdf4ed4",
+    "3230cddf5f3e197cf5455f359ffff9d15e81848d0cd9e54a6e65ebf4acef87a8",
+)
+_ANSWERING_MODULES = (
+    "applicability",
+    "generation",
+    "pipeline",
+    "settings",
+    "index",
+    "retrieval",
+    "ingestion",
+    "model_snapshot",
+    "embedding",
+)
+type Ask = Callable[[str, AnswerSettings], Answer]
+type PrepareLiveAsk = Callable[[Event, float], tuple[Ask, OpenAIGenerator]]
 
 
 class ConfigurationError(ValueError):
@@ -118,7 +158,7 @@ def _read_cases(directory: Path, selection: str) -> tuple[bytes, list[Evaluation
 class Evaluator:
     def __init__(
         self,
-        ask: Callable[[str, AnswerSettings], Answer],
+        ask: Ask,
         index_identity: Callable[[], tuple[str, dict, str]],
         *,
         settings_path: Path,
@@ -126,6 +166,8 @@ class Evaluator:
         run_dir: Path,
         case_dir: Path,
         timeout_seconds: float,
+        openai: OpenAISettings | None = None,
+        prepare_live_ask: PrepareLiveAsk | None = None,
     ):
         self.ask = ask
         self.index_identity = index_identity
@@ -134,35 +176,50 @@ class Evaluator:
         self.run_dir = run_dir
         self.case_dir = case_dir
         self.timeout_seconds = timeout_seconds
+        self.openai = openai
+        self.prepare_live_ask = prepare_live_ask
+
+    def _settings(self) -> AnswerSettings:
+        if self.openai is not None:
+            return LIVE_ANSWER_SETTINGS
+        return AnswerSettings.load(self.settings_path)
 
     def _snapshot(self, settings: AnswerSettings) -> Snapshot:
         fingerprint, index, contents_hash = self.index_identity()
+        template = CONTEXT_INSTRUCTIONS
+        modules = _ANSWERING_MODULES
+        mode = BASELINE_MODE
+        if self.openai is not None:
+            if settings != LIVE_ANSWER_SETTINGS or not approved_corpus(index):
+                raise ConfigurationError(
+                    "Live evaluation requires the approved fictional corpus"
+                )
+            if (fingerprint, contents_hash) != _PUBLISHED_BASELINE_INDEX:
+                raise ConfigurationError(
+                    "Live evaluation requires the published baseline index"
+                )
+            template = LIVE_INSTRUCTIONS
+            modules += ("openai_generation", "pipeline_factory")
+            mode = LIVE_MODE
         return Snapshot(
-            configuration=Configuration(settings, fingerprint),
+            configuration=Configuration(
+                settings, fingerprint, mode=mode, openai=self.openai
+            ),
             index=index,
             model=MODEL_ID,
             index_contents_sha256=contents_hash,
-            template_sha256=sha256(CONTEXT_INSTRUCTIONS.encode()).hexdigest(),
+            template_sha256=sha256(template.encode()).hexdigest(),
             answering_source_sha256=_source_hash(
-                [
-                    _PACKAGE / f"{module}.py"
-                    for module in (
-                        "applicability",
-                        "generation",
-                        "pipeline",
-                        "settings",
-                        "index",
-                        "retrieval",
-                        "ingestion",
-                        "model_snapshot",
-                        "embedding",
-                    )
-                ]
+                [_PACKAGE / f"{module}.py" for module in modules]
             ),
         )
 
     def freeze(self) -> str:
-        snapshot = self._snapshot(AnswerSettings.load(self.settings_path))
+        if self.openai is not None and self.openai.model == SOL_CONNECTION_CHECK_MODEL:
+            raise ConfigurationError(
+                "Freezing a live comparison requires a dated model ID"
+            )
+        snapshot = self._snapshot(self._settings())
         identity = snapshot_id(snapshot)
         _publish(
             self.frozen_dir / f"{identity}.json",
@@ -172,7 +229,7 @@ class Evaluator:
 
     def _select(self, request: EvaluationRequest) -> Snapshot:
         if request.case_set == "calibration":
-            return self._snapshot(AnswerSettings.load(self.settings_path))
+            return self._snapshot(self._settings())
         path = self.frozen_dir / f"{request.configuration_id}.json"
         try:
             data = path.read_bytes()
@@ -184,20 +241,59 @@ class Evaluator:
                 "Missing or invalid frozen configuration"
             ) from error
         current = self._snapshot(frozen.configuration.settings)
+        # The published baseline used source hashes that predate the optional
+        # OpenAI path. Accept the exact reviewed local implementation only.
+        if (
+            request.configuration_id == _PUBLISHED_BASELINE_ID
+            and self.openai is None
+            and current.answering_source_sha256 == _COMPATIBLE_BASELINE_SOURCE
+        ):
+            current = current.model_copy(
+                update={"answering_source_sha256": _PUBLISHED_BASELINE_SOURCE}
+            )
         if snapshot_id(frozen) != request.configuration_id or frozen != current:
             raise ConfigurationError(
                 "Frozen configuration differs from the active pipeline"
             )
-        return current
+        return frozen
 
     def run(
-        self, request: EvaluationRequest, stop: Event, *, run_id: UUID | None = None
+        self,
+        request: EvaluationRequest,
+        stop: Event,
+        *,
+        run_id: UUID | None = None,
+        question_id: str | None = None,
     ) -> EvaluationRun:
         deadline = monotonic() + self.timeout_seconds
         run_id = run_id or uuid4()
+        ask = self.ask
+        generator = None
         try:
+            if (
+                self.openai is not None
+                and self.openai.model == SOL_CONNECTION_CHECK_MODEL
+                and (question_id is None or self.openai.max_requests != 1)
+            ):
+                raise ConfigurationError(
+                    "The Sol model ID is limited to a one-question connection check"
+                )
             snapshot = self._select(request)
             raw, cases = _read_cases(self.case_dir, request.case_set)
+            if question_id is not None:
+                if self.openai is None or request.case_set != "calibration":
+                    raise ValueError("A single-case run requires live calibration")
+                cases = [case for case in cases if case.id == question_id]
+                if not cases:
+                    raise ValueError("Unknown calibration question ID")
+            if self.openai is not None:
+                if sha256(raw).hexdigest() != APPROVED_CASE_DIGESTS[request.case_set]:
+                    raise ConfigurationError(
+                        "Live evaluation requires the approved case fixture"
+                    )
+                if self.prepare_live_ask is None:
+                    raise ConfigurationError("Live generation is unavailable")
+                ask, generator = self.prepare_live_ask(stop, deadline)
             provenance = _provenance(raw)
         except Exception as error:
             reason = (
@@ -237,7 +333,7 @@ class Evaluator:
                 status, reason = "incomplete", "cancelled_or_timed_out"
                 break
             try:
-                actual = self.ask(case.question, settings)
+                actual = ask(case.question, settings)
                 if actual.status in (
                     AnswerStatus.ANSWERED,
                     AnswerStatus.ABSTAINED,
@@ -260,6 +356,15 @@ class Evaluator:
                 )
                 scores = score_case(case, actual, settings.top_k)
             results.append(CaseResult(expected=case, actual=actual, scores=scores))
+            if actual.reason in ("live_budget_exhausted", "live_deadline_reached"):
+                status, reason = "incomplete", actual.reason
+                break
+            if (
+                self.openai is not None
+                and actual.status == AnswerStatus.OPERATIONAL_ERROR
+            ):
+                status, reason = "failed", actual.reason
+                break
             if actual.status == AnswerStatus.OPERATIONAL_ERROR and actual.reason in (
                 "index_or_encoder_unavailable",
                 "configuration_changed",
@@ -276,7 +381,7 @@ class Evaluator:
             case_set=request.case_set,
             configuration_id=snapshot_id(snapshot),
             first_final_run_id=None,
-            exploratory=False,
+            exploratory=self.openai is not None and request.case_set == "final",
             status=status,
             reason=reason,
             selected_count=len(cases),
@@ -285,6 +390,11 @@ class Evaluator:
             cases=results,
             metrics=summarize(results, cases),
             report_markdown="",
+            live_requests=generator.requests if generator is not None else None,
+            live_response_model=generator.response_model if generator else None,
+            live_reserved_microusd=(
+                generator.reserved_microusd if generator is not None else None
+            ),
         )
         self._save(run)
         return run
@@ -322,15 +432,21 @@ def _first_final_path(directory: Path) -> Path:
 def load_run(directory: Path, run_id: str) -> EvaluationRun:
     if not re.fullmatch(r"[a-f0-9]{32}", run_id):
         raise FileNotFoundError
-    # A canonical result is durable even if its run-ID copy was never published.
-    for name in (f"{run_id}.json", "first-final.json", "first-completed-final.json"):
-        try:
-            data = (directory / name).read_bytes()
-        except FileNotFoundError:
-            continue
-        run = EvaluationRun.model_validate_json(data)
-        if run.run_id == run_id:
-            return run
+    run_file = f"{run_id}.json"
+    locations = (directory, directory / "openai")
+    # Prefer exact IDs. Canonical files also cover interrupted publication.
+    for name in (run_file, "first-final.json", "first-completed-final.json"):
+        for location in locations:
+            try:
+                run = EvaluationRun.model_validate_json((location / name).read_bytes())
+            except FileNotFoundError:
+                continue
+            except ValidationError:
+                if name == run_file:
+                    raise
+                continue
+            if run.run_id == run_id:
+                return run
     raise FileNotFoundError
 
 
@@ -342,7 +458,26 @@ def _markdown(run: EvaluationRun) -> str:
         f"{len(run.cases)}/{run.selected_count} cases",
         f"Configuration {run.configuration_id or 'unavailable'}",
     ]
-    if run.exploratory:
+    settings = run.snapshot.configuration.openai if run.snapshot is not None else None
+    if settings is not None:
+        lines += [
+            f"OpenAI Chat Completions · {settings.model}",
+            f"Provider returned model · {run.live_response_model or 'unavailable'}",
+            f"Provider attempts {run.live_requests} · reserved "
+            f"{run.live_reserved_microusd} μUSD of {settings.budget_microusd} μUSD",
+            "Faithfulness is unrated pending independent review of cited claims.",
+        ]
+    if run.exploratory and settings is not None:
+        if run.first_final_run_id == run.run_id:
+            lines.append("First live final run. Exploratory comparison.")
+        elif run.first_final_run_id is not None:
+            lines.append(
+                "Exploratory comparison. First live final run "
+                f"{run.first_final_run_id}."
+            )
+        else:
+            lines.append("Exploratory comparison.")
+    elif run.exploratory:
         lines.append(f"Exploratory run. First final run: {run.first_final_run_id}")
     elif run.first_final_run_id == run.run_id:
         lines.append("First final run.")
@@ -352,6 +487,8 @@ def _markdown(run: EvaluationRun) -> str:
     for name in type(run.metrics).model_fields:
         metric = getattr(run.metrics, name)
         value = f"{metric.value:.4f}" if metric.value is not None else "N/A"
+        if name == "faithfulness" and run.live_requests is not None:
+            value = "Unrated"
         lines.append(f"| {name} | {value} | {metric.denominator} |")
     lines.extend(
         ["", "| Case | Expected | Actual | Citations |", "| --- | --- | --- | --- |"]

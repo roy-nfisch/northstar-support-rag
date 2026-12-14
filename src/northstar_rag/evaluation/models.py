@@ -2,7 +2,15 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from ..pipeline import Answer
 from ..settings import MAX_QUESTION_CHARS, Configuration
@@ -50,6 +58,13 @@ class Snapshot(StrictModel):
     answering_source_sha256: Digest
     retrieval_version: Literal[1] = 1
     generation_version: Literal[1] = 1
+
+    @model_serializer(mode="wrap")
+    def omit_legacy_provider_field(self, serialize: SerializerFunctionWrapHandler):
+        data = serialize(self)
+        if self.configuration.openai is None:
+            data["configuration"].pop("openai", None)
+        return data
 
 
 class Provenance(StrictModel):
@@ -102,3 +117,12 @@ class EvaluationRun(StrictModel):
     cases: list[CaseResult]
     metrics: Metrics
     report_markdown: str
+    live_requests: int | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    live_response_model: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    live_reserved_microusd: int | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )

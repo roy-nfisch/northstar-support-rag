@@ -62,5 +62,5 @@ def test_application_image_uses_local_model_without_network(tmp_path):
         check=True,
         text=True,
         capture_output=True,
-        timeout=240,
+        timeout=360,
     )

@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from ..generation import validate_answer
 from ..pipeline import Answer, AnswerStatus
+from ..settings import LIVE_MODE
 from .models import CaseResult, CaseScores, EvaluationCase, Metric, Metrics
 
 
@@ -36,7 +37,10 @@ def score_case(case: EvaluationCase, actual: Answer, top_k: int) -> CaseScores:
             else 0.0
         )
     faithful = None
-    if answered:
+    if answered and (
+        actual.trace.configuration is None
+        or actual.trace.configuration.mode != LIVE_MODE
+    ):
         citations, error = validate_answer(
             actual.answer or "", actual.trace.passed_evidence
         )
