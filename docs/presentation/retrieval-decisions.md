@@ -144,9 +144,14 @@ original baseline. See the [saved-run workflow](../evaluation.md#open-a-saved-ru
 The [chart](minilm-to-openai.svg) keeps the original scores and shows the
 full-context repeat separately. The frozen Local baseline and original OpenAI
 retrieval run each used K = 5. The wording update moved Local from 6/16 to
-7/16 by recovering the HTTP 429 answer, with K = 5 in both cases. In a separate
-follow-up, we held the wording fixed and tried K = 3, 4, and 5. The answers
-stayed the same.
+7/16 by recovering the HTTP 429 answer. Both Local runs used K = 5 and
+retrieved the same passage. The question said “after receiving an HTTP 429
+response” and the policy said “Clients receiving 429 should wait and retry
+using exponential backoff.” The frozen check required “response.” The updated
+check normalized the question phrase to `receive 429` and checked that the
+same policy sentence linked that exact status to the retry action. In a
+separate follow-up, we held the wording fixed and tried K = 3, 4, and 5.
+The answers stayed the same.
 
 **What blocked the password-reset answer?** MiniLM ranked the right paragraph
 first. It cleared the similarity cutoff, then the applicability check rejected
