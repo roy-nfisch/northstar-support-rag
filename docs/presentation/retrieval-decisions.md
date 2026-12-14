@@ -138,20 +138,47 @@ original baseline. See the [saved-run workflow](../evaluation.md#open-a-saved-ru
 
 ## From local MiniLM to OpenAI
 
-![Correct decisions out of 16. MiniLM baseline 6, MiniLM with targeted wording 7, OpenAI with MiniLM retrieval 6, and OpenAI with full context 13. All four correctly abstained on three unsupported questions.](minilm-to-openai.svg)
+![Correct decisions out of 16. Frozen Local baseline 6, Local with targeted wording 7, and GPT-5.4 mini with retrieval 6, all at K = 5. The GPT-5.4 mini full-context runs scored 13 and 15. GPT-6.2 Sol scored 16 on one full-context run.](minilm-to-openai.svg)
 
-Use the [slide-ready chart](minilm-to-openai.svg) to show what changed at each
-step. The two local runs used the same MiniLM rankings. Targeted wording let
-the HTTP 429 paragraph through and took the score from 6/16 to 7/16.
-The OpenAI retrieval run used the original wording check. Full context gave
-GPT‑5.4 mini the safe paragraphs from all ten documents and skipped the local
-applicability check. See the [baseline report](../../reports/evaluation_report.md)
-and [full-context comparison](../../reports/full-context-comparison.md).
+The [chart](minilm-to-openai.svg) keeps the original scores and shows the
+full-context repeat separately. The frozen Local baseline and original OpenAI
+retrieval run each used K = 5. The wording update moved Local from 6/16 to
+7/16 by recovering the HTTP 429 answer. Both Local runs used K = 5 and
+retrieved the same passage. The question said “after receiving an HTTP 429
+response” and the policy said “Clients receiving 429 should wait and retry
+using exponential backoff.” The frozen check required “response.” The updated
+check normalized the question phrase to `receive 429` and checked that the
+same policy sentence linked that exact status to the retry action. In a
+separate follow-up, we held the wording fixed and tried K = 3, 4, and 5.
+The answers stayed the same.
+
+**What blocked the password-reset answer?** MiniLM ranked the right paragraph
+first. It cleared the similarity cutoff, then the applicability check rejected
+it. A temporary wording change recovered the **20-minute** answer with the
+same ranking and left the other 26 test outcomes unchanged. Show the trace
+and the recovered answer together. The test identified which check blocked
+this answer. It did not establish that removing the check is safe for every
+question. [Follow-up results](../../reports/full-context-comparison.md#follow-up-k-sweep-and-full-context-repeat)
 
 ## Retrieval versus full context
 
-Put this table on the slide. Both runs used GPT‑5.4 mini and the same 16 final
-questions.
+This table shows the original GPT‑5.4 mini comparison on the 16 final
+questions. The later full-context repeat answered 12 of 13 supported questions
+and correctly refused all three unsupported questions, for 15/16 correct
+decisions. It sent each question with 21 safe paragraphs and used 16 calls.
+Both full-context runs used zero-shot prompts, with task instructions, one
+question, and policy passages. There were no worked question–answer examples.
+They skipped MiniLM and the applicability check, so retrieval K did not apply.
+
+**What to say on the slide:** “We observed 13/16 on the original full-context
+run and 15/16 on the repeat. The repeat answered two more supported questions.
+Two runs are too few to say which score is typical or why the answers changed.”
+
+**GPT-6.2 Sol:** With the same questions and passages, it scored **16/16** on
+answer-or-refuse decisions. It answered the authentication-token question that
+both GPT-5.4 mini runs refused. Present this as one observed run. In the
+passport question, Sol gave the right instruction but cited one of the two
+expected sources. [Sol result and citation notes](../../reports/full-context-comparison.md#gpt-62-sol-full-context-run)
 
 | Final evaluation | OpenAI with retrieval | OpenAI with full context |
 |---|---:|---:|

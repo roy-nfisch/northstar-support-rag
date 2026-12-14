@@ -75,6 +75,15 @@ inputs fixed where possible, then freeze the updated source and use its new ID.
 Cite the [published report](../reports/evaluation_report.md) for the original
 baseline and retain its original traces.
 
+## Follow-up retrieval check
+
+In the [follow-up experiment](../reports/full-context-comparison.md#follow-up-k-sweep-and-full-context-repeat),
+Local gave identical answers on the 16 final questions at `k=3`, `4`, and `5`.
+The password-reset trace identified the applicability check as the point where
+the first-ranked passage was lost. A temporary wording change recovered that
+answer with the same retrieved evidence. The report also records the separate
+OpenAI full-context repeat.
+
 ## Open a saved run
 
 Each run has a JSON file in `storage/reports/evaluations/` with the Markdown
