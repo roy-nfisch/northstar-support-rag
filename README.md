@@ -1,14 +1,21 @@
 # Northstar Support RAG
 
-Northstar is a local-first support assistant project for the neuefische AI
-bootcamp. The goal is to answer questions from approved support articles, cite
-the evidence, and abstain when the evidence is missing or does not apply.
+A local-first support assistant that answers from fictional policy documents,
+cites its sources, and abstains when it lacks applicable evidence. Built for the
+neuefische AI bootcamp, it uses retrieval-augmented generation (RAG) to find and
+show the evidence behind each decision.
 
-Northstar runs locally through a command-line tool, a FastAPI API, and a small
-inspection web UI. They share the same pipeline, pinned MiniLM on CPU, and local
-Qdrant index. Answers include source citations and an evidence trace. The
-[evaluation report](reports/evaluation_report.md) records the first offline
-baseline. Running locally needs no OpenAI key.
+The CLI, FastAPI API, and browser UI share one pipeline with pinned MiniLM on CPU
+and a local Qdrant index. Local extraction runs without an OpenAI key. The browser
+shows ranked evidence, citations, and saved evaluation results.
+
+In a 16-question evaluation with GPT-5.4 mini, full context improved correct
+answer-or-abstain decisions from 6 to 13 and increased OpenAI requests from 3 to
+16. The experiment changed both the passages available to the model and the use
+of the local applicability check. [Full-context report](reports/full-context-comparison.md)
+
+[Run the app](#open-the-inspection-ui) · [See the evaluation results](#evaluation-results) ·
+[Explore the repository](#repository-guide)
 
 ## Current local flow
 
@@ -87,9 +94,9 @@ uv run --locked --no-sync python -m northstar_rag rebuild
 uv run --locked --no-sync python -m northstar_rag inspect
 ```
 
-Both commands report **10 documents and 22 chunks** for the supplied corpus and
-show one sample chunk with its source ID, title, and position. Generated index
-data lives under `storage/index/`.
+Rebuild and inspect both report **10 documents and 22 chunks** for the supplied
+corpus. The output shows a sample chunk with its source ID, title, and position.
+Generated index data lives under `storage/index/`.
 
 Stop other processes using the index before rebuilding. A rebuild validates the
 replacement before activating it. If validation fails, the previous index stays
@@ -124,11 +131,14 @@ separate view of expected case results. `/openapi.json` provides the API
 contract offline. The optional `/docs` Swagger page needs browser internet
 access for its documentation assets.
 
-For the host browser connection and API behavior, follow the
-[local API guide](docs/api.md). A separate
-[container guide](docs/containers.md) describes the standalone Docker option.
-The [monitoring guide](docs/monitoring.md) shows how to start Prometheus and
-Grafana for either run option.
+Use the [API guide](docs/api.md#run-in-openshell) to forward the server port to
+your host browser. For a fresh checkout, use the [Docker monitoring setup](docs/monitoring.md#start-with-docker-on-the-mac).
+The [native monitoring runbook](docs/monitoring.md#native-monitoring-on-the-demo-vm)
+applies to the separately provisioned OpenShell demo VM.
+
+The browser defaults to local answers. The [OpenAI browser setup](docs/openai-comparison.md#run-openai-in-the-browser)
+explains how an operator enables one confirmed attempt shared by Ask and
+Evaluation.
 
 ## Ask a support question
 
@@ -157,10 +167,11 @@ The two local runs used the same MiniLM rankings. Targeted wording recovered
 the HTTP 429 answer. The OpenAI retrieval run used the original wording
 check, and the full-context run sent safe excerpts from all ten documents.
 
-Use the [evaluation guide](docs/evaluation.md) to calibrate, freeze a
-configuration, and review saved results. The [baseline report](reports/evaluation_report.md)
-records the first frozen final run. See the [OpenAI comparison guide](docs/openai-comparison.md)
-for the optional experiment and its approval steps.
+The [baseline report](reports/evaluation_report.md) explains the frozen local
+run and its failure cases. The [OpenAI report](reports/openai-comparison.md)
+records the live retrieval experiment and citation review. Use the
+[evaluation guide](docs/evaluation.md) to calibrate, freeze a configuration, and
+inspect saved results.
 
 ## Run the checks
 
@@ -204,7 +215,9 @@ remain opt-in on the host machine.
 | [`config/minilm.json`](config/minilm.json) | Pinned model revision and snapshot checksums |
 | [`config/calibration.json`](config/calibration.json) | Provisional local answering settings |
 | [`data/`](data/) | The approved support articles and the calibration and final question sets |
-| [`tests/`](tests/) | Bootstrap, retrieval, answering, API, and container checks |
+| [`tests/`](tests/) | Checks grouped by component, including retrieval, answering, API, evaluation, and deployment |
+| [`reports/`](reports/) | Reviewed local, live OpenAI, and full-context evaluation results |
+| [`monitoring/`](monitoring/) | Prometheus scrape configuration and the Grafana dashboard |
 | [`docs/presentation/`](docs/presentation/) | Design decisions and retrieval examples for the presentation |
 
 See the [course brief](project-description.md) for what the final system must

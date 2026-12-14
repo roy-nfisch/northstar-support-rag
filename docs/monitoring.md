@@ -11,9 +11,9 @@ Check both when diagnosing startup or connectivity.
 
 The metrics use fixed route names, HTTP status codes, the generation mode,
 and known answer outcomes. They contain no question or answer text, query strings,
-raw paths, source IDs, run IDs, or credentials. Provider calls, failures, timeouts,
-and token usage are unavailable in local extractive mode. Add those measurements
-at the provider boundary when live generation is implemented.
+raw paths, source IDs, run IDs, or credentials. The current Prometheus endpoint
+omits provider-specific calls, failures, timeouts, and token usage, including
+when browser OpenAI is enabled.
 
 ## Start with Docker on the Mac
 
@@ -90,14 +90,78 @@ To switch back, run `unset NORTHSTAR_PROMETHEUS_CONFIG`, then repeat
 query window (`$__rate_interval`) before the start of the displayed range
 to exclude samples from the previous target.
 
-## Native VM setup
+## Native monitoring on the demo VM
 
-The native VM launcher is local to the separately prepared OpenShell workspace.
-It generates the initial Grafana password without `monitoring.env` and saves
-the password inside the VM at
-`storage/monitoring-native/grafana-admin-password`. The Compose instructions
-above apply when Grafana runs in Docker on the Mac, even if it scrapes the app
-in OpenShell.
+This runbook assumes a separately provisioned Linux ARM64 OpenShell demo VM.
+For a fresh checkout, follow the [Docker setup](#start-with-docker-on-the-mac).
+The standard OpenShell setup leaves the native launcher and archives unstaged.
+For the demo VM, obtain these files from the workspace operator and put them
+in `storage/monitoring-native/`:
+
+- `start.py`, the native monitoring launcher
+- `prometheus-3.17.0.linux-arm64.tar.gz`
+- `grafana_13.4.0_47910217634_linux_arm64.tar.gz`
+
+The launcher verifies both archive checksums. Follow the [API guide](api.md#run-in-openshell)
+to start the app on VM port 8000. In a second VM terminal, run this from the
+project root using the project's Python version.
+
+```sh
+python3 storage/monitoring-native/start.py
+```
+
+The launcher binds both services to VM loopback and checks that Prometheus can
+scrape the app. Open a terminal on the trusted host and forward VM ports 9090
+and 3000 through the direct SSH connection. Use the same alias as for the app
+port in the [API guide](api.md#run-in-openshell). The example uses `rag-workspace`.
+
+```sh
+ssh -N -o ForwardAgent=no -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:9090:127.0.0.1:9090 \
+  -L 127.0.0.1:3000:127.0.0.1:3000 \
+  rag-workspace
+```
+
+Check for **UP** in [Prometheus Targets](http://127.0.0.1:9090/targets). Sign in
+to [Grafana](http://127.0.0.1:3000/) as `admin` and open **Northstar runtime**.
+View the initial Grafana password privately in a VM terminal with
+`vim -R storage/monitoring-native/grafana-admin-password`.
+
+### Stop native monitoring
+
+The launcher detaches the monitoring processes. Run the following in the demo
+VM from the project root to send each service a graceful stop signal. It
+checks the executable of each recorded PID before signaling it and skips stale
+PID records. The app, dashboard state, and stored samples are preserved.
+
+```sh
+python3 - <<'PYTHON'
+import json
+import os
+import signal
+from pathlib import Path
+
+root = Path("storage/monitoring-native").resolve()
+pids = json.loads((root / "pids.json").read_text())
+executables = {
+    "prometheus": root / "prometheus/prometheus",
+    "grafana": root / "grafana/bin/grafana",
+}
+for name, executable in executables.items():
+    pid = pids[name]
+    try:
+        if Path(f"/proc/{pid}/exe").readlink() != executable:
+            print(f"Skipped {name}: PID {pid} is running a different executable")
+            continue
+        os.kill(pid, signal.SIGTERM)
+        print(f"Sent SIGTERM to {name}")
+    except (FileNotFoundError, ProcessLookupError):
+        print(f"{name} already stopped")
+PYTHON
+```
+
+Confirm the Prometheus and Grafana endpoints stop responding before restarting
+the launcher. Keep `storage/monitoring-native/` to retain the data and settings.
 
 ## Verify the scrape and dashboard
 
@@ -108,13 +172,13 @@ outcome panels change.
 To check that request data stays out of metrics, send a harmless test value in
 the URL and question. The API rejects the unexpected query parameter before
 answering. Run this from Mac Terminal for the Docker app or inside the VM for
-the native app. If you use the SSH forward from the Mac, change the port to
-`18000`.
+the native app. If you use an SSH forward from the Mac, set `app_url` to the
+local port you forwarded, such as `http://127.0.0.1:18000`.
 
 ```sh
 (
   set -eu
-  app_url=http://127.0.0.1:8000
+  app_url=${app_url:-http://127.0.0.1:8000}
   test_value="northstar-metrics-check-$(date +%s)-$$"
 
   status=$(curl -sS -o /dev/null -w '%{http_code}' \
