@@ -6,7 +6,18 @@ from tempfile import NamedTemporaryFile
 
 
 def publish(path: Path, data: bytes) -> None:
-    """Atomically publish a complete file, refusing to replace an existing name."""
+    """Publish complete bytes atomically without replacing an existing file.
+
+    Args:
+        path: Destination whose parent directories are created when needed.
+        data: Complete file contents to publish.
+
+    Raises:
+        FileExistsError: The destination already exists, including concurrent claims.
+        OSError: Writing or linking the temporary file fails.
+
+    A temporary file in the destination directory is cleaned up on exit.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
         try:

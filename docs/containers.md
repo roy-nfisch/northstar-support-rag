@@ -49,6 +49,14 @@ can reuse its index and report volumes.
 The export also includes the optional [monitoring setup](monitoring.md). The
 application commands below start only the app.
 
+Check that Mac port 8000 is free before starting Compose. If an SSH tunnel to
+the OpenShell app is using that port, close its terminal with Ctrl-C first.
+The OpenShell app can keep running with its own separate index.
+
+```sh
+lsof -nP -iTCP:8000 -sTCP:LISTEN
+```
+
 From that deployment directory in **Mac Terminal**:
 
 ```sh
@@ -70,7 +78,11 @@ documents, frozen evaluation configurations and the web UI are packaged in the
 image. Named volumes hold the index and saved evaluation runs. They are separate
 from OpenShell's local index and report directories. To use a new frozen
 configuration in Docker, export a fresh deployment copy and rebuild the image.
-The image contains the local extractive mode and needs no OpenAI key.
+The default Compose service uses local extraction and needs no OpenAI key.
+For the confirmed browser OpenAI option, use the
+[OpenShell workflow](openai-comparison.md#run-openai-in-the-browser). It requires
+a loopback server and OpenShell credential transport. The Compose service binds
+to `0.0.0.0` inside its container and keeps the browser OpenAI option disabled.
 
 Ordinary Docker does not provide OpenShell's credential placeholders. Keep real
 credentials outside the image and build context. The build context uses an

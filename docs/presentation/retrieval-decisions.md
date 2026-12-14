@@ -108,8 +108,8 @@ for these slides. It covers the [project evaluation requirements](../../project-
    remove a useful paragraph.
 2. **What the results mean.** Put source recall and answer-or-abstain
    accuracy side by side from the [score table](../../reports/evaluation_report.md#scores).
-   Ask what each score counts. Point out how many answers were rated when
-   discussing faithfulness.
+   Explain what each score counts and show how many answered cases were rated
+   when discussing faithfulness.
 3. **Where the pipeline stopped.** Open q05 in the saved Evaluation view
    where the original trace is available. If you have a fresh checkout, use
    the run ID from a [replay](../evaluation.md#open-a-saved-run). Show the
@@ -124,8 +124,7 @@ with the reset-link expiry, then its wording check ruled out the answer.
 Handling paraphrases while preserving policy conditions is the next
 answer-quality improvement. See the [failure analysis](../../reports/evaluation_report.md#two-failures-to-inspect).
 
-The changes in this milestone made evaluations easier to trust
-and recover:
+The evaluation implementation supports recovery from interrupted runs.
 
 - **Baseline.** Only a completed final run can claim the baseline. A
   cancelled first attempt stays available under its own run ID.
@@ -158,7 +157,7 @@ questions.
 |---|---:|---:|
 | Supported questions answered | 3/13 | **10/13** |
 | Unsupported questions correctly abstained on | 3/3 | 3/3 |
-| Answers supported by their citations | 3/3 | 10/10 |
+| Answers supported in separate review of the cited evidence | 3/3 | 10/10 |
 | Provider calls | 3 | 16 |
 
 - Explain the extra calls. Retrieval asked OpenAI only after the local evidence

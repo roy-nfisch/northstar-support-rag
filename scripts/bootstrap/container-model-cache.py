@@ -17,6 +17,21 @@ from northstar_rag.model_snapshot import (  # noqa: E402
 
 
 def stage_snapshot(source: Path, output: Path, manifest: dict) -> Path:
+    """Copy a verified model into a separate container-readable directory.
+
+    Args:
+        source: Existing pinned snapshot directory to verify and copy.
+        output: Dedicated parent directory for the container snapshot.
+        manifest: Validated model manifest defining the revision and allowlisted files.
+
+    Returns:
+        The verified snapshot path under output, with public files readable by
+        the container user. Existing snapshots are verified before reuse.
+
+    Raises:
+        ValueError: Paths overlap or snapshot layout, bytes or links are invalid.
+        OSError: Copying, reading or permission changes fail.
+    """
     source = verify_snapshot(source, manifest)
     destination = output / manifest["revision"]
     resolved_source = source.resolve()
@@ -54,6 +69,7 @@ def stage_snapshot(source: Path, output: Path, manifest: dict) -> Path:
 
 
 def main() -> None:
+    """Parse staging paths and print the prepared container snapshot or exit on error."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--manifest", type=Path, default=ROOT / "config/minilm.json"

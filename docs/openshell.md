@@ -4,8 +4,13 @@ Run development tools in one OpenShell sandbox with one project checkout.
 The host machine manages OpenShell. In our setup, VS Code on the host and Codex
 in Tart connect to the same checkout over SSH.
 
-This guide prepares the development environment, not the application's Docker
-deployment. Credentials and checkout handover are separate approval steps.
+This guide prepares a new development environment. The [container guide](containers.md)
+covers Docker deployment. Credentials and checkout handover are separate steps.
+
+The examples use gateway `openshell`, workspace `default`, and sandbox/SSH alias
+`rag-workspace`, as configured in `config/openshell/runtime.json`.
+Use your reviewed target names consistently in host commands and SSH settings.
+If your environment is already prepared, start with the [API guide](api.md).
 
 ## Before you start
 
@@ -263,9 +268,10 @@ The opt-in Docker tests check the built toolchain as UID 1000 and the terminal
 warning, without network, credentials or mounted host files. These tests do not
 prove that an OpenShell sandbox boots or that SSH works.
 
-Verified on ARM64: image build, non-root Docker checks, and credential-free
-OpenShell boot and shell checks, including non-login `sh` with the explicit
-startup setting. AMD64 execution and private Git authentication remain pending.
+The original ARM64 setup verified the image build, non-root Docker checks, and
+credential-free OpenShell boot and shell checks, including non-login `sh` with
+the explicit startup setting. Those checks left AMD64 execution and private Git
+authentication unverified. Check the target gateway separately for current access.
 Host model-cache preparation, locked dependency installation, snapshot transfer
 and offline CPU encoding in OpenShell are verified. SSH access, host VS Code
 and remote Codex command execution are also verified. The active development
@@ -338,10 +344,11 @@ to work around a blocked download.
 
 ## Credentials and scoped access
 
-These are project-specific configurations, not generic examples. They have not
-been applied to the live sandbox. Stop after step 1 until the configurations and
-the target sandbox have been reviewed. Do not attach real credentials to the
-bootstrap test sandbox. Every import, policy update and attachment needs approval.
+The checked-in policies describe the initial project setup. Inspect the target
+sandbox's effective policy and existing attachments before using these commands.
+A prepared environment may already have the required access. Review any proposed
+change against that environment and obtain approval before applying it.
+Use a disposable sandbox for dummy-credential checks.
 
 ### 1. Review the configurations
 
@@ -362,9 +369,9 @@ openshell profile lint --file config/openshell/openai-profile.yaml
 The development policy keeps the bootstrap isolation settings and adds
 uv package reads, this repository's Git reads and the observed ARM64 Codex
 sign-in binary. The profile files contain rules, never credentials. The OpenAI
-profile is configured for Chat Completions only. The future generator must use
-that route, or the configuration must be reviewed together with its implementation.
-No live generation is enabled just by checking in this file.
+profile is configured for Chat Completions only, matching the application's
+`POST /v1/chat/completions` transport. The application also requires runtime opt-in
+and an approved provider attachment.
 
 No model-storage access is included. The pinned revision and public-file hashes
 are in `config/minilm.json`. Use the host-staged workflow above, then approve and
@@ -410,9 +417,9 @@ with the reviewed target settings:
 ```
 
 Never add `--global` to this project update. Verify the effective result and
-allowed/denied requests before continuing. These instructions have not been
-executed for this increment. Later profile imports and credential commands need
-the same verified gateway and no endpoint or insecure-TLS overrides.
+allowed/denied requests before continuing. Later profile imports and credential
+commands need the same verified gateway, with endpoint and insecure-TLS
+overrides unset.
 
 ### 2. Choose GitHub permissions
 

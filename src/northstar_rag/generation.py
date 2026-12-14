@@ -32,24 +32,36 @@ class GenerationError(RuntimeError):
 
 
 def contains_unsafe_content(text: str) -> bool:
+    """Detect the known injection fragments after normalizing words and case."""
     normalized = unicodedata.normalize("NFKC", text).casefold()
     words = " " + " ".join(re.findall(r"[a-z0-9]+", normalized)) + " "
     return any(f" {fragment} " in words for fragment in _ATTACK_FRAGMENTS)
 
 
 def evidence_text(hit: SearchHit) -> str:
+    """Return a whitespace-normalized evidence paragraph with its source citation."""
     text = " ".join(hit.chunk.text.split())
     return f"{text} [{hit.chunk.document_id}]"
 
 
 def extract_answer(_question: str, hits: Sequence[SearchHit]) -> str:
+    """Join all supplied evidence paragraphs with citations, ignoring the question."""
     return "\n\n".join(evidence_text(hit) for hit in hits)
 
 
 def validate_answer(
     text: str, hits: Sequence[SearchHit]
 ) -> tuple[tuple[str, ...], str | None]:
-    """Check every output block against its cited, fully passed paragraph."""
+    """Validate literal support for every cited output paragraph.
+
+    Args:
+        text: Generated answer with source citations after each paragraph.
+        hits: The evidence actually passed to the generator.
+
+    Returns:
+        A tuple of unique citation IDs and an optional bounded error code.
+        Invalid output returns an empty citation tuple and its error code.
+    """
     paragraphs: dict[str, set[str]] = {}
     for hit in hits:
         paragraphs.setdefault(hit.chunk.document_id, set()).add(
@@ -71,6 +83,16 @@ def validate_answer(
 def validate_live_answer(
     text: str, hits: Sequence[SearchHit]
 ) -> tuple[tuple[str, ...], str | None]:
+    """Validate citation membership and paragraph syntax for a live answer.
+
+    Args:
+        text: Provider output with citations after each paragraph.
+        hits: The evidence actually passed to generation.
+
+    Returns:
+        A tuple of unique citation IDs and an optional error code. This check
+        does not establish semantic support for the answer's claims.
+    """
     sources = {hit.chunk.document_id for hit in hits}
     citations = tuple(dict.fromkeys(_BRACKETED.findall(text)))
     if any(source not in sources for source in citations):

@@ -43,6 +43,7 @@ Transport = Callable[[bytes, float], bytes]
 
 
 def approved_corpus(index: dict) -> bool:
+    """Check whether the index document hashes match the approved fictional corpus."""
     documents = index["inputs"]["documents"]
     serialized = json.dumps(documents, sort_keys=True).encode()
     return sha256(serialized).hexdigest() == APPROVED_CORPUS_DIGEST
@@ -63,6 +64,7 @@ _PUBLIC_ERROR_CODES = frozenset(
 
 
 async def _http_error_reason(response: httpx.Response) -> str:
+    """Extract an allowlisted error code from a bounded provider error body."""
     reason = f"provider_http_{response.status_code}"
     if (
         response.headers.get("content-encoding", "identity") != "identity"
@@ -86,7 +88,16 @@ async def _http_error_reason(response: httpx.Response) -> str:
 
 
 def openshell_transport() -> Transport:
-    """Resolve the approved process controls, with no request during setup."""
+    """Create a synchronous, bounded transport for the approved OpenAI endpoint.
+
+    Returns:
+        A callable accepting payload bytes and a timeout in seconds and returning
+        response bytes. Calling it sends one POST with no redirect or retry.
+        Construction performs no provider request.
+
+    Raises:
+        ValueError: Operator opt-in, placeholder or proxy settings are invalid.
+    """
     if os.getenv("NORTHSTAR_ENABLE_OPENAI") != "1":
         raise ValueError("OpenAI generation requires explicit operator opt-in")
     placeholder = os.getenv("OPENAI_API_KEY", "")
@@ -115,6 +126,7 @@ def openshell_transport() -> Transport:
     tls.load_default_certs()
 
     async def post(payload: bytes, timeout: float) -> bytes:
+        """Send one bounded POST and reject unexpected status, encoding or body size."""
         async with (
             asyncio.timeout(timeout),
             httpx.AsyncClient(
@@ -160,6 +172,7 @@ class OpenAIGenerator:
         stop: Event,
         deadline: float,
     ) -> None:
+        """Initialize run counters with a cooperative stop event and monotonic deadline."""
         self.settings = settings
         self.transport = transport
         self.stop = stop
@@ -169,6 +182,21 @@ class OpenAIGenerator:
         self.response_model: str | None = None
 
     def __call__(self, question: str, hits: Sequence[SearchHit]) -> str | None:
+        """Attempt one provider request after reserving its conservative budget.
+
+        Args:
+            question: Reviewed user text to send with the selected evidence.
+            hits: Safe, applicable evidence already packed by the pipeline.
+
+        Returns:
+            Answer text, or None when the provider emits the exact ABSTAIN marker.
+
+        Raises:
+            GenerationError: Limits, cancellation, transport or response checks fail.
+
+        Attempts and reservations are retained after failures. No retry is performed.
+        The reservation estimates spending from configured rates, not actual billing.
+        """
         settings = self.settings
         evidence = [
             {"document_id": hit.chunk.document_id, "text": hit.chunk.text}
@@ -226,6 +254,7 @@ class OpenAIGenerator:
         return self._answer(raw, input_allowance)
 
     def _answer(self, raw: bytes, input_allowance: int) -> str | None:
+        """Validate response bounds, model and usage before accepting text or abstention."""
         try:
             if len(raw) > _MAX_RESPONSE_BYTES:
                 raise ValueError

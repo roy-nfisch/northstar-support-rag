@@ -197,10 +197,12 @@ _PHRASES = tuple(
 
 
 def _normalized_text(text: str) -> str:
+    """Normalize compatibility characters and case, replacing backticks with spaces."""
     return unicodedata.normalize("NFKC", text).casefold().replace("`", " ")
 
 
 def _words(text: str) -> tuple[str, ...]:
+    """Extract canonical query terms after phrase substitution and stop-word removal."""
     text = _AFTER_STATUS_RECEIPT.sub(r"receive \1", _normalized_text(text))
     for pattern, replacement in _PHRASES:
         text = pattern.sub(replacement, text)
@@ -214,6 +216,7 @@ def _words(text: str) -> tuple[str, ...]:
 def _status_evidence(text: str, codes: set[str]) -> tuple[set[str], ...]:
     # Require the exact receipt and action in the same sentence. A status
     # mentioned elsewhere cannot borrow the action for a different code.
+    """Return sentence terms only where exact status receipt and code scope match."""
     return tuple(
         set(_words(sentence))
         for sentence in _SENTENCE.split(_normalized_text(text))
@@ -226,7 +229,18 @@ def _status_evidence(text: str, codes: set[str]) -> tuple[set[str], ...]:
 def matching_evidence(
     question: str, hits: Sequence[SearchHit], min_coverage: float
 ) -> tuple[SearchHit, ...]:
-    """Require every clause to find a paragraph that covers its main terms."""
+    """Select paragraphs covering every nonempty question clause.
+
+    Args:
+        question: User text whose terms, topics and conditions must be supported.
+        hits: Candidate paragraphs in retrieval order.
+        min_coverage: Minimum fraction of normalized clause terms covered.
+
+    Returns:
+        Matching hits in their original order, or an empty tuple when any
+        clause lacks support. Numeric conditions and known topics must match.
+        This deterministic heuristic can reject valid paraphrases.
+    """
     evidence = [
         (set(_words(hit.chunk.text)), set(_words(hit.chunk.title)))
         for hit in hits

@@ -33,9 +33,36 @@ for the calibration results.
 
 ## Run the final set
 
-To replay the reviewed baseline, use the baseline checkout at `5b59fb1`
-with its matching index. Keep the local server stopped before running the
-evaluation.
+For the current checkout, freeze the selected settings and current source from
+the project root in OpenShell. Keep the server stopped and the offline flags
+above set.
+
+```sh
+uv run --offline --locked --no-sync python -m northstar_rag freeze
+```
+
+Replace `FROZEN_ID_FROM_FREEZE` with the printed ID. If the identical snapshot
+already exists, use its filename under `config/frozen/` without `.json`.
+
+```sh
+rag_frozen_id='FROZEN_ID_FROM_FREEZE'
+uv run --offline --locked --no-sync python -m northstar_rag evaluate \
+  --set final --configuration-id "$rag_frozen_id"
+```
+
+The evaluator checks the index, configuration, and answering source against the
+snapshot. Source fingerprints include comments and docstrings. Changes to those
+files require a new freeze, even when the answers are unchanged.
+
+The final questions and published results are visible teaching fixtures. Keep
+the original baseline and identify later comparisons as exploratory. A fresh
+report directory records its own first completed final run.
+
+### Replay the published baseline
+
+The original report describes the pipeline before the targeted HTTP 429 wording
+change. To replay it, use checkout `5b59fb1` and its matching index, with the
+server stopped. The frozen ID below belongs to that historical source.
 
 ```sh
 rag_frozen_id='000921f54dd12e42785404bcf154fae1f2df852d76a37e35eb84cf2d85a2fd79'
@@ -43,10 +70,10 @@ uv run --offline --locked --no-sync python -m northstar_rag evaluate \
   --set final --configuration-id "$rag_frozen_id"
 ```
 
-The evaluator checks the index, configuration, and answering source against
-the snapshot. To compare an updated pipeline, keep the same index and
-settings, freeze the updated configuration, and run the same final set with
-its new ID. Cite the published report for the original baseline.
+For a comparison with an updated pipeline, keep retrieval settings and index
+inputs fixed where possible, then freeze the updated source and use its new ID.
+Cite the [published report](../reports/evaluation_report.md) for the original
+baseline and retain its original traces.
 
 ## Open a saved run
 

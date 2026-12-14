@@ -78,6 +78,7 @@ class ConfigurationError(ValueError):
 
 
 def _source_hash(paths: list[Path]) -> str:
+    """Hash exact source bytes and paths, including comments and docstrings."""
     digest = sha256()
     for path in sorted(paths):
         digest.update(path.relative_to(_PACKAGE).as_posix().encode() + b"\0")
@@ -86,7 +87,9 @@ def _source_hash(paths: list[Path]) -> str:
 
 
 def _provenance(case_bytes: bytes) -> Provenance:
+    """Record Git identity when available plus source and fixture byte digests."""
     def git(*args: str) -> str:
+        """Read Git output with a short timeout and suppressed error diagnostics."""
         return subprocess.check_output(
             ["git", *args], stderr=subprocess.DEVNULL, text=True, timeout=3
         ).strip()
@@ -105,15 +108,18 @@ def _provenance(case_bytes: bytes) -> Provenance:
 
 
 def snapshot_id(snapshot: Snapshot) -> str:
+    """Return the canonical JSON digest identifying a complete frozen snapshot."""
     return _json_hash(snapshot.model_dump(mode="json"))
 
 
 def _json_hash(value: dict) -> str:
+    """Hash compact, sorted JSON for a stable configuration identity."""
     data = json.dumps(value, sort_keys=True, separators=(",", ":"))
     return sha256(data.encode()).hexdigest()
 
 
 def _read_cases(directory: Path, selection: str) -> tuple[bytes, list[EvaluationCase]]:
+    """Read a bounded case fixture and validate its IDs and expected labels."""
     with (directory / _FILES[selection]).open("rb") as source:
         data = source.read(1024 * 1024 + 1)
     if len(data) > 1024 * 1024:
@@ -150,6 +156,7 @@ class Evaluator:
         openai: OpenAISettings | None = None,
         prepare_live_ask: PrepareLiveAsk | None = None,
     ):
+        """Bind pipeline callbacks, storage paths and evaluation limits without running cases."""
         self.ask = ask
         self.index_identity = index_identity
         self.settings_path = settings_path
@@ -161,11 +168,13 @@ class Evaluator:
         self.prepare_live_ask = prepare_live_ask
 
     def _settings(self) -> AnswerSettings:
+        """Return fixed live settings or load the current local draft from disk."""
         if self.openai is not None:
             return LIVE_ANSWER_SETTINGS
         return AnswerSettings.load(self.settings_path)
 
     def _snapshot(self, settings: AnswerSettings) -> Snapshot:
+        """Bind settings to current index contents, templates and answering source bytes."""
         fingerprint, index, contents_hash = self.index_identity()
         template = CONTEXT_INSTRUCTIONS
         modules = _ANSWERING_MODULES
@@ -196,6 +205,16 @@ class Evaluator:
         )
 
     def freeze(self) -> str:
+        """Publish an immutable snapshot of the current settings and index.
+
+        Returns:
+            The digest used as the frozen snapshot filename and configuration ID.
+
+        Raises:
+            ConfigurationError: The selected live model or index is incompatible.
+            FileExistsError: This snapshot has already been published.
+            OSError: Snapshot inputs or the destination cannot be accessed.
+        """
         if self.openai is not None and self.openai.model == SOL_CONNECTION_CHECK_MODEL:
             raise ConfigurationError(
                 "Freezing a live comparison requires a dated model ID"
@@ -209,6 +228,11 @@ class Evaluator:
         return identity
 
     def _select(self, request: EvaluationRequest) -> Snapshot:
+        """Validate a final frozen snapshot or capture calibration settings.
+
+        Answering-module source changes, including docstring edits, invalidate
+        a frozen snapshot unless they match the supported legacy mapping.
+        """
         if request.case_set == "calibration":
             return self._snapshot(self._settings())
         path = self.frozen_dir / f"{request.configuration_id}.json"
@@ -239,6 +263,7 @@ class Evaluator:
         return frozen
 
     def _cases(self, case_set: str) -> tuple[bytes, list[EvaluationCase]]:
+        """Load selected cases and require the approved fixture hash in live mode."""
         raw, cases = _read_cases(self.case_dir, case_set)
         if self.openai is not None and (
             sha256(raw).hexdigest() != APPROVED_CASE_DIGESTS[case_set]
@@ -269,6 +294,27 @@ class Evaluator:
         run_id: UUID | None = None,
         question_id: str | None = None,
     ) -> EvaluationRun:
+        """Run selected cases with one settings snapshot and save an immutable report.
+
+        Args:
+            request: Calibration with draft settings or final with a frozen ID.
+            stop: Cooperative cancellation event checked between cases.
+            run_id: Optional externally assigned identifier for saved result lookup.
+            question_id: Optional single case, supported only for live calibration.
+
+        Returns:
+            A saved completed, failed or incomplete run with metrics and case traces.
+
+        Raises:
+            ConfigurationError: Setup is incompatible, after saving a failed setup run.
+            ValueError: A case fixture or single-case selection is invalid.
+            FileExistsError: Publishing would replace an existing report.
+            OSError: Inputs or persistent output cannot be accessed.
+
+        Setup exceptions are re-raised after recording failure. Case failures become
+        outcomes. Cancellation and deadlines stop new cases, but cannot forcibly
+        interrupt a blocking ask. Later final runs retain the first completed run.
+        """
         deadline = monotonic() + self.timeout_seconds
         run_id = run_id or uuid4()
         ask = self.ask
@@ -400,6 +446,7 @@ class Evaluator:
         return run
 
     def _save(self, run: EvaluationRun) -> None:
+        """Publish the run and reserve the first completed final result without overwrite."""
         if run.case_set == "final" and run.status == "completed":
             first = _first_final_path(self.run_dir)
             run.first_final_run_id = run.run_id
@@ -418,6 +465,7 @@ class Evaluator:
 
 
 def _first_final_path(directory: Path) -> Path:
+    """Choose a completed-final slot while retaining an earlier failed canonical file."""
     first = directory / "first-final.json"
     try:
         existing = EvaluationRun.model_validate_json(first.read_bytes())
@@ -430,6 +478,20 @@ def _first_final_path(directory: Path) -> Path:
 
 
 def load_run(directory: Path, run_id: str) -> EvaluationRun:
+    """Read a saved run by its exact ID from local or live report locations.
+
+    Args:
+        directory: Root report directory, including its optional openai subdirectory.
+        run_id: Lowercase 32-character hexadecimal run ID.
+
+    Returns:
+        The validated report, including canonical-file recovery after interruption.
+
+    Raises:
+        FileNotFoundError: The ID is malformed or no matching report exists.
+        ValidationError: The exact run file contains invalid report data.
+        OSError: A report cannot be read.
+    """
     if not re.fullmatch(r"[a-f0-9]{32}", run_id):
         raise FileNotFoundError
     run_file = f"{run_id}.json"
@@ -451,6 +513,7 @@ def load_run(directory: Path, run_id: str) -> EvaluationRun:
 
 
 def _markdown(run: EvaluationRun) -> str:
+    """Render saved metrics and outcomes, leaving unreviewed live faithfulness unrated."""
     lines = [
         f"# {run.case_set.title()} evaluation",
         "",

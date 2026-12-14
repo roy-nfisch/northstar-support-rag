@@ -27,6 +27,7 @@ class OpenAISettings:
     output_microusd_per_million_tokens: int
 
     def __post_init__(self) -> None:
+        """Validate the model identifier and positive, bounded provider limits."""
         if self.model not in APPROVED_OPENAI_ALIASES and (
             not isinstance(self.model, str)
             or not re.fullmatch(
@@ -49,6 +50,7 @@ class OpenAISettings:
 
     @classmethod
     def load(cls, path: Path) -> "OpenAISettings":
+        """Read provider settings from JSON, raising ValueError for invalid settings."""
         try:
             return cls(**json.loads(path.read_text(encoding="utf-8")))
         except (TypeError, ValueError):
@@ -64,6 +66,7 @@ class AnswerSettings:
     output_chars: int
 
     def __post_init__(self) -> None:
+        """Validate budgets and normalize accepted similarity and coverage values."""
         for name, upper in (
             ("top_k", 100),
             ("context_chars", 32768),
@@ -89,6 +92,7 @@ class AnswerSettings:
 
     @classmethod
     def load(cls, path: Path) -> "AnswerSettings":
+        """Read validated answering settings from JSON without modifying the file."""
         data = json.loads(path.read_text(encoding="utf-8"))
         try:
             return cls(**data)
@@ -112,12 +116,14 @@ class Configuration:
     )
 
     def __post_init__(self) -> None:
+        """Reject a generation mode that disagrees with the provider settings."""
         expected_mode = BASELINE_MODE if self.openai is None else LIVE_MODE
         if self.mode != expected_mode:
             raise ValueError("Generation mode disagrees with provider settings")
 
     @property
     def configuration_id(self) -> str:
+        """The deterministic configuration digest, preserving legacy local identities."""
         data = asdict(self)
         if self.openai is None:
             # Preserve the identity of configurations recorded before live mode.

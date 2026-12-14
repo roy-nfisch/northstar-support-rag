@@ -27,6 +27,7 @@ def encoder_runtime() -> dict[str, str]:
 
 class MiniLM:
     def __init__(self, manifest_path: Path, cache_dir: Path):
+        """Read the model manifest and defer snapshot loading until first use."""
         manifest_bytes = manifest_path.read_bytes()
         manifest = parse_manifest(manifest_bytes)
         self.fingerprint = sha256(manifest_bytes).hexdigest()
@@ -37,6 +38,7 @@ class MiniLM:
         self._model = None
 
     def validate_manifest(self) -> None:
+        """Raise ValueError if the manifest bytes changed since construction."""
         if (
             sha256(self._manifest_path.read_bytes()).hexdigest()
             != self.fingerprint
@@ -46,6 +48,7 @@ class MiniLM:
             )
 
     def _load(self) -> SentenceTransformer:
+        """Validate the local snapshot and cache its CPU-only encoder on first use."""
         if self._model is not None:
             return self._model
         verify_snapshot(self.directory, self._manifest)
@@ -68,6 +71,7 @@ class MiniLM:
         return model
 
     def token_count(self, text: str) -> int:
+        """Count WordPieces including special tokens without truncating the text."""
         tokenizer = self._load().tokenizer
         return len(
             tokenizer(
@@ -76,6 +80,19 @@ class MiniLM:
         )
 
     def encode(self, inputs: list[str]) -> list[list[float]]:
+        """Encode inputs as finite, normalized 384-dimensional CPU vectors.
+
+        Args:
+            inputs: Texts that fit the pinned token limit, including special tokens.
+
+        Returns:
+            One vector per input, in the same order.
+
+        Raises:
+            ValueError: An input is too long, the snapshot or encoder runtime is
+                invalid, or the model returns invalid vectors.
+            OSError: Local snapshot files cannot be read.
+        """
         if any(self.token_count(text) > TOKEN_LIMIT for text in inputs):
             raise ValueError(
                 "Encoder input exceeds the pinned MiniLM token limit"

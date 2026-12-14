@@ -11,11 +11,24 @@ from .models import CaseResult, CaseScores, EvaluationCase, Metric, Metrics
 
 
 def _words(text: str) -> str:
+    """Normalize words into a padded string for whole-term coverage checks."""
     words = re.findall(r"\w+", unicodedata.normalize("NFKC", text).casefold())
     return " " + " ".join(words) + " "
 
 
 def score_case(case: EvaluationCase, actual: Answer, top_k: int) -> CaseScores:
+    """Score one pipeline outcome against external evaluation labels.
+
+    Args:
+        case: Expected sources, terms and answer-or-abstain decision.
+        actual: Outcome with the ranked and passed evidence recorded in its trace.
+        top_k: Rank cutoff for document recall and reciprocal rank.
+
+    Returns:
+        Case scores. Required-term coverage is a literal relevance proxy.
+        Local faithfulness checks copied evidence, while live faithfulness is
+        unrated pending separate claim review. Errors count as wrong decisions.
+    """
     answered = actual.status == AnswerStatus.ANSWERED
     expected_status = (
         AnswerStatus.ABSTAINED if case.should_abstain else AnswerStatus.ANSWERED
@@ -55,6 +68,7 @@ def score_case(case: EvaluationCase, actual: Answer, top_k: int) -> CaseScores:
 
 
 def _metric(total: float, count: int) -> Metric:
+    """Return a numerator, denominator and value, using None for an empty population."""
     return Metric(
         numerator=total, denominator=count, value=total / count if count else None
     )
@@ -63,6 +77,17 @@ def _metric(total: float, count: int) -> Metric:
 def summarize(
     results: Sequence[CaseResult], selected: Sequence[EvaluationCase]
 ) -> Metrics:
+    """Aggregate case scores using each metric's eligible population.
+
+    Args:
+        results: Completed case records, possibly a subset of the selected cases.
+        selected: All cases selected for the run, including cases never reached.
+
+    Returns:
+        Metrics with explicit numerators and denominators. Unreached supported
+        cases contribute zero retrieval and relevance credit. Faithfulness uses
+        only rated outcomes and reports review coverage separately.
+    """
     supported = sum(not case.should_abstain for case in selected)
     ratings = [
         row.scores.faithfulness

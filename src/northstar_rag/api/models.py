@@ -66,6 +66,7 @@ class AskRequest(StrictModel):
     @field_validator("question")
     @classmethod
     def reject_blank(cls, value: str) -> str:
+        """Reject whitespace-only questions while preserving accepted input text."""
         if not value.strip():
             raise ValueError("Enter a support question")
         return value
@@ -93,6 +94,7 @@ class OpenAIConfirmation(StrictModel):
     @field_validator("confirmed")
     @classmethod
     def require_confirmation(cls, value: bool) -> bool:
+        """Reject a request unless its confirmation flag is explicitly true."""
         if not value:
             raise ValueError("Confirm the OpenAI attempt")
         return value

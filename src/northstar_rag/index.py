@@ -36,6 +36,7 @@ INDEX_SCHEMA = 2
 @contextmanager
 def _owner(root: Path) -> Iterator[None]:
     # This file stays at the same path even when the Qdrant directory changes.
+    """Hold the nonblocking exclusive index lock for the context lifetime."""
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".owner.lock").open("a") as lock:
         try:
@@ -49,6 +50,7 @@ def _owner(root: Path) -> Iterator[None]:
 
 @contextmanager
 def _database(directory: Path) -> Iterator[QdrantClient]:
+    """Provide a local Qdrant client and close it when the context exits."""
     client = QdrantClient(path=str(directory))
     try:
         yield client
@@ -57,6 +59,7 @@ def _database(directory: Path) -> Iterator[QdrantClient]:
 
 
 def _inputs(documents: list[Document], embedder: MiniLM) -> dict:
+    """Describe corpus, encoder and chunking inputs for compatibility checks."""
     return {
         "index_schema": INDEX_SCHEMA,
         "documents": {doc.document_id: doc.source_hash for doc in documents},
@@ -82,6 +85,7 @@ class LocalIndex:
         documents: list[Document],
         required_sources: frozenset[str],
     ):
+        """Wrap an owned Qdrant client with its encoder and source metadata."""
         self._client = client
         self._embedder = embedder
         self._metadata = metadata
@@ -93,9 +97,11 @@ class LocalIndex:
 
     @property
     def chunk_count(self) -> int:
+        """The number of chunks recorded in the index manifest."""
         return self._metadata["chunk_count"]
 
     def validate_current(self) -> str:
+        """Return the manifest fingerprint or raise ValueError for stale inputs."""
         self._embedder.validate_manifest()
         documents = load_documents(
             self._corpus, required_sources=self._required_sources
@@ -109,10 +115,19 @@ class LocalIndex:
         ).hexdigest()
 
     def token_count(self, text: str) -> int:
+        """Count query WordPieces using the pinned encoder, including special tokens."""
         return self._embedder.token_count(text)
 
     def evaluation_identity(self) -> tuple[str, dict, str]:
-        """Bind the settings to this open collection's payloads and vectors."""
+        """Validate the collection and return its evaluation identity.
+
+        Returns:
+            A tuple containing the manifest fingerprint, metadata and digest of
+            the stored point IDs, payloads and vectors.
+
+        Raises:
+            ValueError: The inputs, collection shape or point count are incompatible.
+        """
         fingerprint = self.validate_current()
         _validate_database(self._client, self._metadata)
         digest = sha256()
@@ -133,6 +148,7 @@ class LocalIndex:
         return fingerprint, self._metadata, digest.hexdigest()
 
     def inspect(self) -> dict:
+        """Return document and chunk counts plus one stored sample payload."""
         points, _ = self._client.scroll(
             COLLECTION, limit=1, with_payload=True, with_vectors=False
         )
@@ -147,6 +163,19 @@ class LocalIndex:
         }
 
     def search(self, query: str, top_k: int = 3) -> list[SearchHit]:
+        """Rank raw chunks by cosine similarity without applying answer gates.
+
+        Args:
+            query: Nonblank text that fits the encoder token limit.
+            top_k: Positive maximum number of returned chunks.
+
+        Returns:
+            Ranked SearchHit records with paragraph-completeness flags. Chunks
+            from the same document may occupy multiple positions.
+
+        Raises:
+            ValueError: The query or limit is invalid, or the encoder rejects the input.
+        """
         if not query.strip() or top_k < 1:
             raise ValueError(
                 "Search requires nonempty text and a positive result limit"
@@ -170,6 +199,7 @@ class LocalIndex:
 
 
 def _validate_database(client: QdrantClient, metadata: dict) -> None:
+    """Reject a collection whose vector shape, distance or count differs."""
     vectors = client.get_collection(COLLECTION).config.params.vectors
     count = client.count(COLLECTION, exact=True).count
     if (
@@ -186,6 +216,7 @@ def _validate_database(client: QdrantClient, metadata: dict) -> None:
 def _write_staged_database(
     directory: Path, chunks: list[Chunk], vectors: list[list[float]]
 ) -> None:
+    """Write chunk payloads and vectors to a new staged Qdrant collection."""
     with _database(directory) as client:
         client.create_collection(
             COLLECTION,
@@ -212,6 +243,7 @@ def _write_staged_database(
 def _verify_staged_database(
     client: QdrantClient, metadata: dict, chunks: list[Chunk]
 ) -> None:
+    """Verify collection shape and exact preservation of staged chunk payloads."""
     _validate_database(client, metadata)
     rows, next_page = client.scroll(
         COLLECTION, limit=len(chunks), with_payload=True, with_vectors=False
@@ -222,6 +254,7 @@ def _verify_staged_database(
 
 
 def _publish_staged_index(stage: Path, pending: Path, metadata: dict) -> None:
+    """Write metadata and atomically replace the active index pointer."""
     (stage / "manifest.json").write_text(
         json.dumps(metadata, indent=2) + "\n", encoding="utf-8"
     )
@@ -236,7 +269,24 @@ def rebuild_index(
     *,
     required_sources: frozenset[str] = frozenset(),
 ) -> dict:
-    """Build and validate a replacement index under an exclusive lock."""
+    """Build, verify and activate a replacement index under an exclusive lock.
+
+    Args:
+        root: Directory holding versioned builds and the active pointer.
+        corpus: Markdown source directory.
+        embedder: Pinned local encoder used for token bounds and vectors.
+        required_sources: Source IDs that must be present in the corpus.
+
+    Returns:
+        Document and chunk counts with a sample from the replacement index.
+
+    Raises:
+        RuntimeError: Another process owns the index.
+        ValueError: Sources, vectors or staged payloads fail validation.
+        OSError: Local inputs or index files cannot be accessed.
+
+    Failed staging is removed before activation. Existing builds are retained.
+    """
     with _owner(root):
         documents = load_documents(corpus, required_sources=required_sources)
         chunks = [
@@ -287,6 +337,25 @@ def open_index(
     *,
     required_sources: frozenset[str] = frozenset(),
 ) -> Iterator[LocalIndex]:
+    """Provide exclusive access to a compatible, previously built local index.
+
+    Args:
+        root: Directory containing the active build pointer.
+        corpus: Current source directory used for compatibility checks.
+        embedder: Encoder whose manifest and runtime must match the build.
+        required_sources: Source IDs required when loading the corpus.
+
+    Returns:
+        A context manager providing a LocalIndex. Its Qdrant client closes
+        on context exit.
+
+    Raises:
+        RuntimeError: Another process holds the ownership lock.
+        ValueError: The active pointer is missing or invalid, Qdrant data is
+            missing, or the build inputs or collection are incompatible.
+        KeyError: The stored manifest lacks required metadata fields.
+        OSError: The manifest, corpus or index files are missing or unreadable.
+    """
     with _owner(root):
         pointer = root / "active"
         if not pointer.is_file():

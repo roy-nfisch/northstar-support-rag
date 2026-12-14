@@ -42,6 +42,7 @@ class EvaluationRequest(StrictModel):
 
     @model_validator(mode="after")
     def validate_selection(self):
+        """Require draft calibration or a frozen final ID and return this request."""
         if (self.configuration_id == "draft") != (self.case_set == "calibration"):
             raise ValueError(
                 "Calibration requires draft and final requires a frozen ID"
@@ -61,6 +62,7 @@ class Snapshot(StrictModel):
 
     @model_serializer(mode="wrap")
     def omit_legacy_provider_field(self, serialize: SerializerFunctionWrapHandler):
+        """Serialize local snapshots without an absent provider field to preserve identity."""
         data = serialize(self)
         if self.configuration.openai is None:
             data["configuration"].pop("openai", None)

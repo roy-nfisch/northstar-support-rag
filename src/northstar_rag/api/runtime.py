@@ -26,17 +26,34 @@ class Busy(RuntimeError):
 
 class ExecutionSlot:
     def __init__(self, executor: ThreadPoolExecutor) -> None:
+        """Bind an executor and initialize a single nonqueued work slot."""
         self._executor = executor
         self._active: asyncio.Future | None = None
         self._closing = False
         self._stop: Event | None = None
 
     def close(self) -> None:
+        """Reject new work and request cooperative cancellation of the current worker."""
         self._closing = True
         if self._stop is not None:
             self._stop.set()
 
     async def run[T](self, work: Callable[[Event], T]) -> T:
+        """Run blocking work once while holding the slot until the worker finishes.
+
+        Args:
+            work: Callable receiving a cooperative cancellation event.
+
+        Returns:
+            The worker result, propagating its exception on failure.
+
+        Raises:
+            Busy: The slot is closing or another worker is still running.
+            asyncio.CancelledError: The awaiting caller is cancelled.
+
+        Caller cancellation sets the stop event and leaves the slot occupied until
+        underlying thread work finishes. It does not terminate the worker thread.
+        """
         if self._closing or (self._active is not None and not self._active.done()):
             raise Busy
         stop = Event()
@@ -53,6 +70,7 @@ class ExecutionSlot:
 
 
 def _observe_failure(worker: asyncio.Future) -> None:
+    """Consume detached worker exceptions and log only their types."""
     if not worker.cancelled():
         error = worker.exception()
         if error is not None:
@@ -67,6 +85,7 @@ class LocalRuntime:
         evaluator: Evaluator | None = None,
         openai_browser: OpenAIBrowser | None = None,
     ) -> None:
+        """Bind answering and inspection services and mark the runtime ready."""
         self._ask = ask
         self.index_summary = index_summary
         self.evaluator = evaluator
@@ -76,9 +95,11 @@ class LocalRuntime:
 
     @property
     def ready(self) -> bool:
+        """Whether the latest observed index and settings state permits answering."""
         return self._ready.is_set()
 
     def ask(self, question: str) -> Answer:
+        """Answer locally and update readiness from settings and encoder outcomes."""
         result = self._ask(question)
         if result.status == AnswerStatus.OPERATIONAL_ERROR and result.reason in (
             "index_or_encoder_unavailable",
@@ -92,6 +113,18 @@ class LocalRuntime:
 
 @contextmanager
 def open_runtime(settings: ServerSettings) -> Iterator[LocalRuntime]:
+    """Provide an API runtime owning one compatible local index.
+
+    Args:
+        settings: Paths, timeouts and optional operator-approved browser settings.
+
+    Returns:
+        A context manager providing local answering, inspection and evaluation.
+        Browser OpenAI is available only when its setup validates successfully.
+
+    The index closes on context exit. Invalid browser configuration is logged
+    and leaves the local runtime available. Index setup errors propagate.
+    """
     AnswerSettings.load(settings.answer_settings)
     model = create_embedder(settings.manifest, settings.model_cache)
     with open_index(
@@ -106,6 +139,7 @@ def open_runtime(settings: ServerSettings) -> Iterator[LocalRuntime]:
         opened_identity = index.evaluation_identity()
 
         def evaluation_identity() -> tuple[str, dict, str]:
+            """Return the open index identity for evaluation snapshot checks."""
             if index.validate_current() != opened_identity[0]:
                 raise ConfigurationError("The index changed after startup")
             return opened_identity
@@ -119,6 +153,7 @@ def open_runtime(settings: ServerSettings) -> Iterator[LocalRuntime]:
         pipeline = create_pipeline(index)
 
         def ask(question: str) -> Answer:
+            """Reload local settings for each question and report settings failures as outcomes."""
             try:
                 snapshot = AnswerSettings.load(settings.answer_settings)
             except (OSError, ValueError) as error:
@@ -153,6 +188,7 @@ def open_runtime(settings: ServerSettings) -> Iterator[LocalRuntime]:
                 transport = openshell_transport()
 
                 def prepare_live_ask(stop: Event, deadline: float):
+                    """Create a per-run live generator sharing the open local index."""
                     generator = OpenAIGenerator(live, transport, stop, deadline)
                     return create_pipeline(index, openai=generator).ask, generator
 

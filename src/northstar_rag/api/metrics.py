@@ -39,6 +39,7 @@ _BUCKETS = (
 
 class ApiMetrics:
     def __init__(self, mode: Mode) -> None:
+        """Create an isolated registry with bounded route, mode and outcome labels."""
         self.registry = CollectorRegistry()
         self._mode = mode
         self._requests = Counter(
@@ -66,11 +67,13 @@ class ApiMetrics:
     def observe_request(
         self, route: str, status: int, elapsed: float, *, live_openai: bool = False
     ) -> None:
+        """Count a completed response and observe its duration in seconds."""
         self._requests.labels(route=route, status=str(status)).inc()
         mode = LIVE_MODE if live_openai else self._mode
         self._duration.labels(route=route, mode=mode).observe(elapsed)
 
     def observe_outcome(self, outcome: AnswerStatus, *, live_openai: bool = False) -> None:
+        """Count an answer outcome under the local or live generation mode."""
         mode = LIVE_MODE if live_openai else self._mode
         self._outcomes.labels(mode=mode, outcome=outcome.value).inc()
 
@@ -82,11 +85,13 @@ class RequestMetrics:
         metrics: ApiMetrics,
         routes: dict[Callable[..., object], str],
     ) -> None:
+        """Bind the application, metric registry and registered endpoint templates."""
         self._app = app
         self._metrics = metrics
         self._routes = routes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Observe completed HTTP responses while forwarding the ASGI stream."""
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
@@ -94,6 +99,7 @@ class RequestMetrics:
         status = 0
 
         async def send_response(message: Message) -> None:
+            """Forward a message and record metrics after its response body completes."""
             nonlocal status
             await send(message)
             message_type = message["type"]
@@ -109,6 +115,7 @@ class RequestMetrics:
         await self._app(scope, receive, send_response)
 
     def _observe_response(self, scope: Scope, status: int, elapsed: float) -> None:
+        """Resolve bounded route labels and omit metrics-scrape requests."""
         route = getattr(scope.get("route"), "path_format", None)
         if route is None:
             route = self._routes.get(scope.get("endpoint"), "unmatched")
@@ -125,6 +132,7 @@ def endpoint_templates(
 ) -> dict[Callable[..., object], str]:
     # FastAPI records API routes in the scope. Starlette's built-in routes and
     # mounts expose their endpoint instead. Resolve those from registered routes.
+    """Map registered Starlette endpoint callables to route templates."""
     templates = {}
     for route in routes:
         if isinstance(route, Mount):
@@ -135,6 +143,7 @@ def endpoint_templates(
 
 
 async def scrape_metrics(request: Request) -> Response:
+    """Return the app registry in Prometheus text format with caching disabled."""
     metrics: ApiMetrics = request.app.state.metrics
     return Response(
         generate_latest(metrics.registry),
