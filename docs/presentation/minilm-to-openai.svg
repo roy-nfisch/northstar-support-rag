@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
   <title id="title">From local MiniLM to OpenAI</title>
-  <desc id="description">Correct answer-or-refuse decisions on 16 final questions. The frozen Local baseline used K = 5, answered 3 and correctly refused 3, for 6 of 16. Local with targeted wording answered 4 and correctly refused 3 at each of K = 3, 4, and 5, for 7 of 16. OpenAI with MiniLM retrieval used K = 5, answered 3 and correctly refused 3, for 6 of 16. OpenAI with full context answered 10 and correctly refused 3 on the first run, for 13 of 16. Both full-context runs were zero-shot and used no retrieval K. On the repeat it answered 12 and correctly refused 3, for 15 of 16.</desc>
+  <desc id="description">Correct answer-or-refuse decisions on 16 final questions. The frozen Local baseline used K = 5, answered 3 and correctly refused 3, for 6 of 16. Local with targeted wording answered 4 and correctly refused 3 at each of K = 3, 4, and 5, for 7 of 16. OpenAI with MiniLM retrieval used K = 5, answered 3 and correctly refused 3, for 6 of 16. OpenAI with full context answered 10 and correctly refused 3 on the first run, for 13 of 16. Both full-context runs were zero-shot and used no retrieval K. On the repeat it answered 12 and correctly refused 3, for 15 of 16. Two runs are too few to say which score is typical.</desc>
 
   <rect width="1600" height="900" fill="#ffffff"/>
   <g font-family="Inter, Arial, Helvetica, sans-serif" fill="#15243b">
@@ -81,6 +81,6 @@
     </g>
 
     <path d="M92 802H1508" fill="none" stroke="#d8e1eb" stroke-width="2"/>
-    <text x="92" y="849" font-size="23" fill="#42546a">K did not change the Local answers. Both full-context runs skipped MiniLM and the applicability check.</text>
+    <text x="92" y="849" font-size="23" fill="#42546a">Full context: 13/16 on the first run, 15/16 on the repeat. Two runs are too few to say which score is typical.</text>
   </g>
 </svg>

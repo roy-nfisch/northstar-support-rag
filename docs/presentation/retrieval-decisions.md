@@ -165,6 +165,10 @@ Both full-context runs used zero-shot prompts, with task instructions, one
 question, and policy passages. There were no worked question–answer examples.
 They skipped MiniLM and the applicability check, so retrieval K did not apply.
 
+**What to say on the slide:** “We observed 13/16 on the original full-context
+run and 15/16 on the repeat. The repeat answered two more supported questions.
+Two runs are too few to say which score is typical or why the answers changed.”
+
 | Final evaluation | OpenAI with retrieval | OpenAI with full context |
 |---|---:|---:|
 | Supported questions answered | 3/13 | **10/13** |

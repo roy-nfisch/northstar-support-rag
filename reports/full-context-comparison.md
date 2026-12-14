@@ -123,7 +123,9 @@ $0.17 run ceiling.
 
 OpenAI answered q10 (instructions in retrieved documents) and q13 (passport
 scans in chat) on the repeat after refusing them in the earlier full-context
-run. It still refused q09 (authentication tokens in a model prompt). All 12
+run. It still refused q09 (authentication tokens in a model prompt). The 13/16
+and 15/16 scores are two observations. They are too few to say which score is
+typical or to explain why the answers changed. All 12
 returned answers cited their expected sources. The table scores answer versus
 refusal and does not give a new faithfulness score. The comparison with Local
 changes the evidence and generator together, so it cannot isolate the effect
