@@ -1,7 +1,7 @@
 # Northstar Support RAG
 
 A local-first support assistant that answers from fictional policy documents,
-cites its sources, and abstains when it lacks applicable evidence. Built for the
+cites its sources, and checks whether the evidence applies before answering. Built for the
 neuefische AI bootcamp, it uses retrieval-augmented generation (RAG) to find and
 show the evidence behind each decision.
 
@@ -19,8 +19,10 @@ of the local applicability check. [Full-context report](reports/full-context-com
 
 ## Current local flow
 
-The CLI and server run locally in OpenShell with MiniLM and extractive
-answers. The [OpenAI comparison](docs/openai-comparison.md) has its own diagram.
+By default, the CLI and server retrieve evidence with MiniLM and copy the
+applicable policy paragraphs into a cited answer. The optional OpenAI path uses
+the same local evidence checks before generation. See the
+[OpenAI comparison](docs/openai-comparison.md#live-comparison-flow) for that flow.
 
 ```mermaid
 flowchart TD
@@ -223,5 +225,5 @@ remain opt-in on the host machine.
 See the [course brief](project-description.md) for what the final system must
 deliver, the [ADR](docs/adr/001-rag-pipeline.md) for the application and evaluation
 design, and the [Jira epic](https://testbrew.atlassian.net/browse/NFISCH-47) for
-milestone tracking. Keep any future live-provider keys outside the workload
-using the [OpenShell credential guidance](docs/openshell.md#credentials-and-scoped-access).
+milestone tracking. Store application keys through the trusted-host workflow in
+the [OpenShell credential guide](docs/openshell.md#credentials-and-scoped-access).
