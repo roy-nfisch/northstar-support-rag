@@ -139,10 +139,11 @@ original baseline. See the [saved-run workflow](../evaluation.md#open-a-saved-ru
 
 ## From local MiniLM to OpenAI
 
-![Correct decisions out of 16. Frozen local baseline 6, Local with targeted wording 7 at each tested K, OpenAI with MiniLM retrieval 6, and the two OpenAI full-context runs 13 and 15.](minilm-to-openai.svg)
+![Correct decisions out of 16. Frozen local baseline at K = 5 scored 6, Local with targeted wording 7 at each tested K, OpenAI with MiniLM retrieval 6, and the two OpenAI full-context runs 13 and 15.](minilm-to-openai.svg)
 
 The [chart](minilm-to-openai.svg) keeps the original scores and shows the
-full-context repeat separately. The wording update moved Local from 6/16 to
+full-context repeat separately. The frozen Local baseline and original OpenAI
+retrieval run each used K = 5. The wording update moved Local from 6/16 to
 7/16 by recovering the HTTP 429 answer. Changing how many passages Local
 considered, from three to four or five, changed none of its answers.
 
@@ -160,8 +161,9 @@ This table shows the original GPT‑5.4 mini comparison on the 16 final
 questions. The later full-context repeat answered 12 of 13 supported questions
 and correctly refused all three unsupported questions, for 15/16 correct
 decisions. It sent each question with 21 safe paragraphs and used 16 calls.
-Both full-context runs skipped MiniLM and the applicability check. Use the
-repeat to show that scores can vary between runs.
+Both full-context runs used zero-shot prompts, with task instructions, one
+question, and policy passages. There were no worked question–answer examples.
+They skipped MiniLM and the applicability check, so retrieval K did not apply.
 
 | Final evaluation | OpenAI with retrieval | OpenAI with full context |
 |---|---:|---:|

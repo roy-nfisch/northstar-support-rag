@@ -9,11 +9,13 @@ abstained on all three unsupported questions.
 
 Both runs recorded the same returned model, `gpt-5.4-mini-2026-03-17`, and used
 the same generation instructions and citation validation. The retrieval run
-used MiniLM and Qdrant to rank paragraphs, then applied the similarity cutoff
+used MiniLM and Qdrant to rank paragraphs with K = 5, then applied the similarity cutoff
 and applicability checks before generation. The full-context run sent one
 question per request with the safe paragraphs from all ten fictional documents.
 It excluded the known injection paragraph `retrieved-content-safety:2` and
-kept expected answers and labels out of the request.
+kept expected answers and labels out of the request. Both full-context runs
+were zero-shot. Each request contained task instructions, a question, and
+policy passages, with no worked question–answer examples or retrieval K.
 
 The full-context calibration got all six decisions right. Its settings were
 frozen before the final run. The saved OpenAI final run IDs are

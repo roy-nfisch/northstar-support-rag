@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
   <title id="title">From local MiniLM to OpenAI</title>
-  <desc id="description">Correct answer-or-refuse decisions on 16 final questions. The frozen Local baseline answered 3 and correctly refused 3, for 6 of 16. Local with targeted wording answered 4 and correctly refused 3 at each of K = 3, 4, and 5, for 7 of 16. OpenAI with MiniLM retrieval answered 3 and correctly refused 3, for 6 of 16. OpenAI with full context answered 10 and correctly refused 3 on the first run, for 13 of 16. On the repeat it answered 12 and correctly refused 3, for 15 of 16.</desc>
+  <desc id="description">Correct answer-or-refuse decisions on 16 final questions. The frozen Local baseline used K = 5, answered 3 and correctly refused 3, for 6 of 16. Local with targeted wording answered 4 and correctly refused 3 at each of K = 3, 4, and 5, for 7 of 16. OpenAI with MiniLM retrieval used K = 5, answered 3 and correctly refused 3, for 6 of 16. OpenAI with full context answered 10 and correctly refused 3 on the first run, for 13 of 16. Both full-context runs were zero-shot and used no retrieval K. On the repeat it answered 12 and correctly refused 3, for 15 of 16.</desc>
 
   <rect width="1600" height="900" fill="#ffffff"/>
   <g font-family="Inter, Arial, Helvetica, sans-serif" fill="#15243b">
@@ -18,7 +18,7 @@
 
     <g transform="translate(0 -10)">
       <text x="92" y="310" font-size="27" font-weight="700">Frozen Local baseline</text>
-      <text x="92" y="342" font-size="21" fill="#42546a">Local extractive answers</text>
+      <text x="92" y="342" font-size="21" fill="#42546a">Extractive answers, K = 5</text>
       <path d="M518 288H1350V340H518Z" fill="#edf2f7"/>
       <path d="M518 288H674V340H518Z" fill="#155bc3"/>
       <path d="M674 288H830V340H674Z" fill="#08786f"/>
@@ -40,7 +40,7 @@
 
     <g transform="translate(0 -60)">
       <text x="92" y="536" font-size="27" font-weight="700">OpenAI + MiniLM retrieval</text>
-      <text x="92" y="568" font-size="21" fill="#42546a">GPT-5.4 mini, original wording check</text>
+      <text x="92" y="568" font-size="21" fill="#42546a">GPT-5.4 mini, K = 5</text>
       <path d="M518 514H1350V566H518Z" fill="#edf2f7"/>
       <path d="M518 514H674V566H518Z" fill="#155bc3"/>
       <path d="M674 514H830V566H674Z" fill="#08786f"/>
@@ -51,7 +51,7 @@
 
     <g transform="translate(0 -85)">
       <text x="92" y="649" font-size="27" font-weight="700">OpenAI + full context</text>
-      <text x="92" y="681" font-size="21" fill="#42546a">GPT-5.4 mini, original run</text>
+      <text x="92" y="681" font-size="21" fill="#42546a">Original run, zero-shot, no K</text>
       <path d="M518 627H1350V679H518Z" fill="#edf2f7"/>
       <path d="M518 627H1038V679H518Z" fill="#155bc3"/>
       <path d="M1038 627H1194V679H1038Z" fill="#08786f"/>
@@ -62,7 +62,7 @@
 
     <g>
       <text x="92" y="654" font-size="27" font-weight="700">OpenAI + full context</text>
-      <text x="92" y="686" font-size="21" fill="#42546a">GPT-5.4 mini, repeat run</text>
+      <text x="92" y="686" font-size="21" fill="#42546a">Repeat run, zero-shot, no K</text>
       <path d="M518 632H1350V684H518Z" fill="#edf2f7"/>
       <path d="M518 632H1142V684H518Z" fill="#155bc3"/>
       <path d="M1142 632H1298V684H1142Z" fill="#08786f"/>
